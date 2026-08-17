@@ -69,8 +69,10 @@ CRS_METRICO = "EPSG:3857"
 def _preparar_ejes_mapa(ax, geoms_3857, padding_frac: float = 0.2, proveedor=None, aspect_ratio: float = 1.0):
     """Encuadra los ejes a un extent que cubre `geoms_3857` (con margen) y superpone un mapa base
     (por defecto imagen de satelite Esri World Imagery, misma fuente que usa el mapa interactivo
-    de la app; se puede pasar `proveedor=ctx.providers.OpenStreetMap.Mapnik` para un mapa de
-    calles en vez de satelite). `aspect_ratio` (ancho/alto) por defecto da un extent CUADRADO -
+    de la app; se puede pasar `proveedor=ctx.providers.Esri.WorldStreetMap` para un mapa de
+    calles en vez de satelite - NO usar `ctx.providers.OpenStreetMap.*`: la politica de uso de
+    teselas de OSM bloquea con 403 el trafico de una app en produccion que genera muchos informes,
+    ver nota en `_mapa_general`). `aspect_ratio` (ancho/alto) por defecto da un extent CUADRADO -
     necesario porque el contenido real casi nunca es cuadrado y, sin forzarlo,
     ax.set_aspect("equal") + bbox_inches="tight" recorta la imagen final de forma desigual y el
     mapa sale estirado. Un aspect_ratio > 1 da un rectangulo mas ancho que alto (mismo numero de
@@ -149,7 +151,8 @@ def _flecha_norte(ax):
 
 
 def _mapa_general(rancho_row, hotspots_vista_general, aviso_row) -> BytesIO:
-    """Vista general de la zona sobre OpenStreetMap: la finca y TODOS los focos de calor
+    """Vista general de la zona sobre un mapa de calles (Esri World Street Map - NO OpenStreetMap
+    directo, ver nota mas abajo): la finca y TODOS los focos de calor
     activos dentro del area visible de este mapa (no solo el que dispara el aviso ni solo los
     "cercanos" en sentido estricto de anillo de 10km - `hotspots_vista_general` viene
     pre-filtrado por src.risk.bbox_vista_general(), que cubre exactamente el rectangulo alargado
@@ -157,7 +160,13 @@ def _mapa_general(rancho_row, hotspots_vista_general, aviso_row) -> BytesIO:
     MISMA escala/zoom (mismos metros por cm) que _mapa_anillos (extent del anillo de 10km, mismo
     padding) para que ambos mapas sean directamente comparables - solo cambia el mapa base
     (calles en vez de satelite) y la forma (rectangulo alargado en vez de cuadrado, para ocupar
-    el ancho completo de la primera pagina junto con la cabecera y el texto introductorio)."""
+    el ancho completo de la primera pagina junto con la cabecera y el texto introductorio).
+
+    Usa Esri World Street Map, no las teselas directas de OpenStreetMap (`ctx.providers.
+    OpenStreetMap.Mapnik`): la politica de uso de OSM bloquea con 403 el trafico de una app que
+    genera muchos informes en produccion (uso "bulk"/automatizado sin cumplir su politica de
+    atribucion y limite de peticiones), lo que dejaba el mapa en blanco con el aviso "Access
+    blocked" incrustado en la imagen. Esri sirve el mismo estilo de calles sin ese limite."""
     rancho_geom = rancho_row["geometry"]
     fig, ax = plt.subplots(figsize=(11, 11 / MAPA_GENERAL_ASPECT))
 
@@ -183,12 +192,12 @@ def _mapa_general(rancho_row, hotspots_vista_general, aviso_row) -> BytesIO:
                edgecolor="white", linewidth=0.8, zorder=6)
 
     _preparar_ejes_mapa(
-        ax, [outer_ring_3857], padding_frac=0.08, proveedor=ctx.providers.OpenStreetMap.Mapnik,
+        ax, [outer_ring_3857], padding_frac=0.08, proveedor=ctx.providers.Esri.WorldStreetMap,
         aspect_ratio=MAPA_GENERAL_ASPECT,
     )
     _flecha_norte(ax)
     _etiqueta_zona(ax, rancho_row, rancho_3857.iloc[0].centroid)
-    ax.set_title("Vista general — OpenStreetMap", fontsize=10, pad=10)
+    ax.set_title("Vista general", fontsize=10, pad=10)
 
     handles = [
         mpatches.Patch(facecolor="#ffd166", alpha=0.4, edgecolor="#7c1d0f", label="Perímetro de la finca"),
