@@ -53,6 +53,7 @@ from .risk import (
     ESTADO_FOCO_ACTIVO_H, ESTADO_FOCO_CONTROLADO_H, ESTADO_FOCO_RECIENTE_H,
     MAPA_GENERAL_ASPECT, anillos_riesgo, estado_foco,
 )
+from .mercado import ES_LATAM, formatear_local, zona_de
 from .weather import obtener_meteo_reciente
 
 LOGO_PATH = Path(__file__).resolve().parents[1] / "Logo_ixorigue-BpQt6KE7.png"
@@ -293,7 +294,7 @@ def _mapa_anillos(rancho_row, hotspots_cercanos, aviso_row) -> BytesIO:
     # fecha/hora del foco concreto que dispara este aviso, junto a su estrella - distinta de la
     # fecha/hora del "foco mas reciente en la zona" del titulo (ese puede ser OTRO hotspot mas
     # nuevo del mismo incendio, este es especificamente el que genero la alerta)
-    ts_foco_aviso = aviso_row["acq_datetime"].tz_convert("Europe/Madrid").strftime("%d/%m %H:%M")
+    ts_foco_aviso = aviso_row["acq_datetime"].tz_convert(zona_de(rancho_row)).strftime("%d/%m %H:%M")
     txt_foco = ax.annotate(
         ts_foco_aviso, xy=(foco_3857.x, foco_3857.y), xytext=(8, 8), textcoords="offset points",
         ha="left", fontsize=7.5, fontweight="bold", color="#dc2626", zorder=7,
@@ -311,7 +312,7 @@ def _mapa_anillos(rancho_row, hotspots_cercanos, aviso_row) -> BytesIO:
         foco_mas_reciente = hotspots_dentro["acq_datetime"].max()
     else:
         foco_mas_reciente = aviso_row["acq_datetime"]
-    ts_reciente = foco_mas_reciente.tz_convert("Europe/Madrid").strftime("%d/%m %H:%M %Z")
+    ts_reciente = formatear_local(foco_mas_reciente, zona_de(rancho_row), "%d/%m %H:%M %Z")
     ax.set_title(
         "Zonas de seguridad (anillos de 3/5/10 km) — imagen de satélite (Esri World Imagery)\n"
         f"Foco más reciente en la zona: {ts_reciente} ({formatear_hace(foco_mas_reciente)})",
@@ -477,13 +478,14 @@ def generar_pdf_aviso(
     if hotspots_vista_general is None:
         hotspots_vista_general = hotspots_cercanos
     centroide = rancho_row["geometry"].centroid
+    zona_horaria = zona_de(rancho_row)
     # rumbo DESDE EL FOCO HACIA LA FINCA (no al reves) - es la direccion en la que tendria que
     # soplar el viento para empujar el fuego hacia la finca, ver interpretar_viento()
     bearing_foco_a_finca = bearing_deg(aviso_row["hotspot_lat"], aviso_row["hotspot_lon"], centroide.y, centroide.x)
 
     motivo_sin_meteo = None
     try:
-        meteo_24h = obtener_meteo_reciente(centroide.y, centroide.x, horas=24)
+        meteo_24h = obtener_meteo_reciente(centroide.y, centroide.x, horas=24, zona_horaria=zona_horaria)
     except Exception as e:
         # obtener_meteo_reciente() ya reintenta 3 veces ante fallos transitorios de red - si
         # aun asi falla, mejor dejar rastro en los logs del servidor que tragarselo en
@@ -509,7 +511,9 @@ def generar_pdf_aviso(
     # celda de ~1km no se duplica la peticion de verdad)
     motivo_sin_viento = None
     try:
-        meteo_foco_6h = obtener_meteo_reciente(aviso_row["hotspot_lat"], aviso_row["hotspot_lon"], horas=6)
+        meteo_foco_6h = obtener_meteo_reciente(
+            aviso_row["hotspot_lat"], aviso_row["hotspot_lon"], horas=6, zona_horaria=zona_horaria,
+        )
     except Exception as e:
         motivo_sin_viento = f"{type(e).__name__}: {e}"
         print(f"[pdf_report] fallo obteniendo meteo del foco para viento ({aviso_row['hotspot_lat']}, {aviso_row['hotspot_lon']}): {motivo_sin_viento}")
@@ -564,7 +568,7 @@ def generar_pdf_aviso(
     # (Streamlit Cloud, normalmente en UTC) mostraba la hora de generacion del informe 1-2h por
     # detras de la hora real de Madrid (CEST = UTC+2 en verano), confuso para el cliente que lee
     # "informe generado a las X" y no coincide con la hora que ve en su reloj
-    ahora_local = datetime.now(timezone.utc).astimezone(ZoneInfo("Europe/Madrid")).strftime("%d/%m/%Y %H:%M")
+    ahora_local = datetime.now(timezone.utc).astimezone(ZoneInfo(zona_horaria)).strftime("%d/%m/%Y %H:%M")
 
     def _linea(color=COLOR_MARCA, grosor=1, espacio_antes=4, espacio_despues=10):
         return HRFlowable(width="100%", thickness=grosor, color=rl_colors.HexColor(color),
@@ -665,7 +669,8 @@ def generar_pdf_aviso(
     region = rancho_row.get("region") or "—"
     story.append(Paragraph(
         f"<b>Zona(s):</b> {zonas} &nbsp;·&nbsp; <b>Tipo de ganadería:</b> {tipo} &nbsp;·&nbsp; "
-        f"<b>Región:</b> {region}", estilo_normal,
+        + (f"<b>País:</b> {rancho_row.get('pais')} &nbsp;·&nbsp; " if ES_LATAM else "")
+        + f"<b>Región:</b> {region}", estilo_normal,
     ))
 
     # --- que es este sistema (contexto para un lector no tecnico que recibe el PDF sin haber
@@ -859,11 +864,11 @@ def generar_pdf_aviso(
         "de Protección Civil, los servicios de extinción de incendios ni las autoridades "
         "competentes: ante cualquier instrucción oficial, siga siempre esa indicación por encima "
         "de lo aquí reflejado. Los satélites usados para detectar focos de calor sobrevuelan "
-        "cada punto de España solo unas pocas veces al día, por lo que puede haber cambios en la "
+        f"cada punto {'del territorio' if ES_LATAM else 'de España'} solo unas pocas veces al día, por lo que puede haber cambios en la "
         "situación no reflejados aún aquí. Ante cualquier indicio de peligro inminente (humo "
         "denso, avance visible del fuego), active su plan de prevención: tenga preparada la "
         "evacuación de personas y ganado, las vías de salida despejadas, y contacte con "
-        "emergencias (112) si fuera necesario. Si necesita ayuda o soporte para localizar a su "
+        f"{'los servicios de emergencia de su país' if ES_LATAM else 'emergencias (112)'} si fuera necesario. Si necesita ayuda o soporte para localizar a su "
         "ganado u otras cuestiones relacionadas con este informe, contacte con nuestro soporte "
         "en el +34 919 53 21 48.",
         estilo_pie_informe,

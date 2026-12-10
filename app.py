@@ -1,6 +1,7 @@
 import math
 import os
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -42,13 +43,15 @@ from streamlit_folium import st_folium
 try:
     for _clave in (
         "GEE_SERVICE_ACCOUNT_EMAIL", "GEE_SERVICE_ACCOUNT_KEY_JSON",
-        "RANCHOS_DATA_SOURCE", "RANCHOS_SNAPSHOT_PATH", "FIRMS_MAP_KEY", "RANK_HISTORY_SHEET_ID",
+        "RANCHOS_DATA_SOURCE", "RANCHOS_SNAPSHOT_PATH", "RANCHOS_SNAPSHOT_LATAM_PATH", "FIRMS_MAP_KEY",
+        "RANK_HISTORY_SHEET_ID",
     ):
         if _clave in st.secrets:
             os.environ[_clave] = str(st.secrets[_clave])
 except Exception:
     pass
 
+from src.mercado import ES_LATAM, cajas_de_consulta, dentro_de_cajas, zona_de
 from src.config import (
     COLORS_RING, HOTSPOT_AGE_BINS_H, HOTSPOT_AGE_COLORS,
     RANCHOS_DATA_SOURCE, RANCHOS_SNAPSHOT_PATH, RING_RISK, RING_THRESHOLDS_KM, WINDOW_HOURS_DEFAULT,
@@ -58,11 +61,12 @@ from src.config import (
 # como secret en base64 (RANCHOS_SNAPSHOT_B64), se escribe aqui en disco antes de leerlo. Es el
 # mecanismo pensado para Streamlit Community Cloud, que no tiene almacenamiento persistente
 # propio ni acceso a la BD de produccion - ver .streamlit/secrets.toml.example
+_CLAVE_SNAPSHOT = "RANCHOS_SNAPSHOT_LATAM_B64" if ES_LATAM else "RANCHOS_SNAPSHOT_B64"
 try:
-    if "RANCHOS_SNAPSHOT_B64" in st.secrets:
+    if _CLAVE_SNAPSHOT in st.secrets:
         import base64
         RANCHOS_SNAPSHOT_PATH.parent.mkdir(parents=True, exist_ok=True)
-        RANCHOS_SNAPSHOT_PATH.write_bytes(base64.b64decode(st.secrets["RANCHOS_SNAPSHOT_B64"]))
+        RANCHOS_SNAPSHOT_PATH.write_bytes(base64.b64decode(st.secrets[_CLAVE_SNAPSHOT]))
 except Exception:
     pass
 from src.fires import calcular_avance, excluir_paises, formatear_duracion, geocodificar_incendios, identificar_incendios
@@ -76,7 +80,7 @@ from src.rank_history import calcular_cambios_ranking
 from src.risk import anillos_riesgo, bbox_vista_general, estado_foco, evaluar_riesgo
 from src.weather import obtener_meteo_reciente
 
-st.set_page_config(page_title="Alerta de incendios — Ixorigue", layout="wide", page_icon="🔥", initial_sidebar_state="collapsed")
+st.set_page_config(page_title="Alerta de incendios LATAM — Ixorigue" if ES_LATAM else "Alerta de incendios — Ixorigue", layout="wide", page_icon="🔥", initial_sidebar_state="collapsed")
 
 # logo en base64 para incrustarlo directamente en el HTML de la cabecera (ix-hero) - un simple
 # st.image() al lado quedaria fuera del degradado de la cabecera y desalineado con el titulo
@@ -221,17 +225,25 @@ def _cargar_zonas():
     return obtener_zonas_es()
 
 
+def _consultar_cajas(consulta, cajas) -> pd.DataFrame:
+    """Une los hotspots de todas las areas de consulta (una sola en España, varias en LATAM)."""
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        partes = list(pool.map(consulta, cajas))
+    con_datos = [p for p in partes if not p.empty]
+    return pd.concat(con_datos, ignore_index=True) if con_datos else partes[0]
+
+
 @st.cache_data(ttl=900, show_spinner="Consultando hotspots en Google Earth Engine...")
-def _cargar_hotspots_gee(bbox, window_hours):
-    return obtener_hotspots_gee(bbox, window_hours), datetime.now(timezone.utc)
+def _cargar_hotspots_gee(cajas, window_hours):
+    return _consultar_cajas(lambda c: obtener_hotspots_gee(c, window_hours), cajas), datetime.now(timezone.utc)
 
 
 @st.cache_data(ttl=900, show_spinner="Consultando hotspots (FIRMS API directa)...")
-def _cargar_hotspots_firms(bbox, dias):
-    return obtener_hotspots_firms_api(bbox, dias=dias), datetime.now(timezone.utc)
+def _cargar_hotspots_firms(cajas, dias):
+    return _consultar_cajas(lambda c: obtener_hotspots_firms_api(c, dias=dias), cajas), datetime.now(timezone.utc)
 
 
-def _cargar_hotspots(bbox, window_hours):
+def _cargar_hotspots(cajas, window_hours):
     """Preferencia FIRMS API directa (latencia <3h documentada por NASA, ver investigacion de
     2026-07-27) sobre el espejo de Earth Engine (latencia observada de 24-40h - GEE no reingesta
     las colecciones NRT de NASA LANCE con la misma frecuencia que la fuente original). Si no hay
@@ -241,11 +253,11 @@ def _cargar_hotspots(bbox, window_hours):
     if os.getenv("FIRMS_MAP_KEY"):
         dias = min(max(round(window_hours / 24), 1), 5)  # la Area API de FIRMS admite 1-5 dias
         try:
-            hotspots, fetched_at = _cargar_hotspots_firms(bbox, dias)
+            hotspots, fetched_at = _cargar_hotspots_firms(cajas, dias)
             return hotspots, fetched_at, "FIRMS API directa"
         except Exception:
             pass
-    hotspots, fetched_at = _cargar_hotspots_gee(bbox, window_hours)
+    hotspots, fetched_at = _cargar_hotspots_gee(cajas, window_hours)
     return hotspots, fetched_at, "Google Earth Engine"
 
 
@@ -254,8 +266,10 @@ def _procesar_incendios(hotspots):
     hotspots_enriquecido, incendios = identificar_incendios(hotspots)
     incendios = geocodificar_incendios(incendios)
     # fuera de interes: incendios reales de paises vecinos (Marruecos, Argelia, Portugal...)
-    # captados por el margen +20km del bbox de consulta
-    hotspots_enriquecido, incendios = excluir_paises(hotspots_enriquecido, incendios)
+    # captados por el margen +20km del bbox de consulta. En LATAM no se descarta ninguno: las
+    # areas son locales y un foco al otro lado de la frontera tambien amenaza a la finca
+    if not ES_LATAM:
+        hotspots_enriquecido, incendios = excluir_paises(hotspots_enriquecido, incendios)
 
     avance = calcular_avance(hotspots_enriquecido)
     incendios = incendios.merge(avance, on="fire_id", how="left")
@@ -267,12 +281,6 @@ def _procesar_incendios(hotspots):
         on="fire_id", how="left",
     )
     return hotspots_enriquecido, incendios
-
-
-def _bbox_de_ranchos(ranchos) -> tuple[float, float, float, float]:
-    b = ranchos.total_bounds  # (minx, miny, maxx, maxy)
-    margen = 0.2  # grados, ~20 km, para no perder hotspots justo en el borde
-    return (b[0] - margen, b[1] - margen, b[2] + margen, b[3] + margen)
 
 
 def _filtrar_ranchos(df, texto, regiones):
@@ -561,6 +569,15 @@ def _mapa_principal(ranchos_df, hotspots_df, resaltar_ids=None, centro=None, zoo
             tooltip=folium.GeoJsonTooltip(fields=["tooltip"], aliases=[""], labels=False, sticky=True),
         ).add_to(m)
 
+    if ES_LATAM:
+        # a escala de continente los poligonos son invisibles: un punto por finca la localiza
+        for _, row in ranchos_df.iterrows():
+            folium.CircleMarker(
+                location=[row["lat"], row["lon"]], radius=4, color="#1d4ed8", weight=2,
+                fill=True, fill_color="#fff", fill_opacity=0.9,
+                tooltip=_tooltip_zona(row, incluir_tipo=True),
+            ).add_to(m)
+
     if hotspots_df is not None and not hotspots_df.empty:
         # sin clustering (se quieren ver todos los puntos individuales, no agrupados en un
         # icono con contador) pero consolidados en UNA sola capa GeoJson en vez de un
@@ -720,8 +737,8 @@ with ph_header:
         logo_html = f'<div class="ix-hero-logo"><img src="data:image/png;base64,{LOGO_B64}" alt="Ixorigue"></div>' if LOGO_B64 else ""
         st.markdown(f"""
         <div class="ix-hero">
-            <h1>🔥 Panel de riesgo de incendio</h1>
-            <p>Ixorigue — cruce automático de ranchos de clientes ES contra hotspots de incendio en tiempo casi real</p>
+            <h1>🔥 Panel de riesgo de incendio{" · LATAM" if ES_LATAM else ""}</h1>
+            <p>Ixorigue — cruce automático de ranchos de clientes {"de Latinoamérica" if ES_LATAM else "ES"} contra hotspots de incendio en tiempo casi real</p>
             {logo_html}
         </div>
         """, unsafe_allow_html=True)
@@ -743,16 +760,14 @@ configurada; si falta o falla, se cae automáticamente a un espejo de las mismas
 **Google Earth Engine** (latencia observada de 24-40h — mucho más lento, se usa solo como
 respaldo). El caption bajo los KPIs indica de cuál de las dos viene el dato mostrado.
 Los hotspots cercanos en espacio y tiempo se agrupan en "incendios" para no repetir el mismo
-fuego muchas veces. Se descartan los incendios geocodificados fuera de España (el margen de
-+20 km del área de consulta capta a veces incendios reales de Marruecos, Argelia, Portugal o
-Francia).
+fuego muchas veces. {"Los focos se consultan en un margen de unos 20 km alrededor de cada grupo de fincas, sin descartar los del país vecino." if ES_LATAM else "Se descartan los incendios geocodificados fuera de España (el margen de +20 km del área de consulta capta a veces incendios reales de Marruecos, Argelia, Portugal o Francia)."}
 
 Cada punto del mapa se colorea según su antigüedad (morado = recién detectado, virando a rojo,
 naranja, amarillo, verde oliva y finalmente gris — probablemente ya extinguido — cuanto más
 antigua es la detección dentro de la ventana consultada).
 
 **⚠️ No es monitorización continua** — estos satélites son de órbita polar y solo sobrevuelan cada
-punto de España unas pocas veces al día:
+punto {"del territorio" if ES_LATAM else "de España"} unas pocas veces al día:
 - VIIRS NOAA-20 y VIIRS SNPP: ~2 pasadas/día cada uno (una diurna, una nocturna).
 - MODIS (Terra/Aqua): pasadas adicionales, ~2/día combinadas.
 
@@ -787,19 +802,34 @@ Un rancho solo genera un aviso por el hotspot más grave. La **dirección** es e
 
 ranchos = _cargar_ranchos()
 zonas = _cargar_zonas()
-bbox = _bbox_de_ranchos(ranchos)
+cajas = cajas_de_consulta(ranchos)
 
 OPCION_SIN_GANADERIA = "(todas las ganaderías)"
 
 with ph_toolbar:
     st.markdown('<div class="ix-toolbar">', unsafe_allow_html=True)
-    c_busq, c_region, c_niveles, c_recargar = st.columns([2, 2, 1.8, 1])
+    if ES_LATAM:
+        c_pais, c_busq, c_region, c_niveles, c_recargar = st.columns([1.6, 1.8, 1.8, 1.8, 1])
+        with c_pais:
+            fincas_por_pais = ranchos["pais"].value_counts()
+            paises_sel = st.multiselect(
+                "País", options=sorted(fincas_por_pais.index),
+                format_func=lambda p: f"{p} ({fincas_por_pais[p]})", placeholder="Todos los países",
+            )
+    else:
+        c_busq, c_region, c_niveles, c_recargar = st.columns([2, 2, 1.8, 1])
+        paises_sel = []
+    # fincas del pais elegido (todas si no hay ninguno): base del resto de filtros y de los KPIs
+    ranchos_pais = ranchos[ranchos["pais"].isin(paises_sel)] if paises_sel else ranchos
     with c_busq:
-        opciones_ganaderia = [OPCION_SIN_GANADERIA] + sorted(ranchos["ranch_name"].dropna().unique())
+        opciones_ganaderia = [OPCION_SIN_GANADERIA] + sorted(ranchos_pais["ranch_name"].dropna().unique())
         ganaderia_sel = st.selectbox("Buscar ganadería", options=opciones_ganaderia, index=0)
         busqueda = "" if ganaderia_sel == OPCION_SIN_GANADERIA else ganaderia_sel
     with c_region:
-        regiones_sel = st.multiselect("Comunidad autónoma", options=sorted(ranchos["region"].dropna().unique()))
+        regiones_sel = st.multiselect(
+            "Provincia / departamento" if ES_LATAM else "Comunidad autónoma",
+            options=sorted(ranchos_pais["region"].dropna().unique()),
+        )
     with c_niveles:
         niveles = st.multiselect("Nivel de riesgo", options=["3/3", "2/3", "1/3"], default=["3/3", "2/3", "1/3"])
     with c_recargar:
@@ -811,13 +841,17 @@ with ph_toolbar:
     st.markdown('</div>', unsafe_allow_html=True)
 
 window_hours = WINDOW_HOURS_DEFAULT  # fijo: cuanto mas atras se mire, mas hotspots "fantasma" ya extinguidos aparecen
-ranchos_filtrados = _filtrar_ranchos(ranchos, busqueda, regiones_sel)
+ranchos_filtrados = _filtrar_ranchos(ranchos_pais, busqueda, regiones_sel)
 hay_filtro = bool(busqueda or regiones_sel)
+# al cambiar de pais, no dejar el mapa anclado en una finca de otro
+if st.session_state.get("foco_ranch_id") is not None and paises_sel:
+    if st.session_state["foco_ranch_id"] not in set(ranchos_pais["ranch_id"]):
+        st.session_state["foco_ranch_id"] = None
 
 # ============================== CARGA DE DATOS (incendios/avisos) ==============================
 
 try:
-    hotspots_crudos, fetched_at, fuente_hotspots = _cargar_hotspots(bbox, window_hours)
+    hotspots_crudos, fetched_at, fuente_hotspots = _cargar_hotspots(cajas, window_hours)
     hotspots, incendios = _procesar_incendios(hotspots_crudos)
     error_gee = None
 except Exception as e:
@@ -843,7 +877,7 @@ with col_mapa:
     col_titulo_mapa, col_quitar_foco = st.columns([5, 1.3])
     with col_titulo_mapa:
         subtitulo = f"🗺️ Mapa de ranchos — {len(ranchos_filtrados)} / {len(ranchos)}"
-        if hay_filtro:
+        if hay_filtro or paises_sel:
             subtitulo += "  ·  filtrado"
         if foco_id is not None:
             subtitulo += "  ·  🎯 zona seleccionada"
@@ -881,8 +915,9 @@ with col_mapa:
         centro = [ranchos_filtrados["lat"].mean(), ranchos_filtrados["lon"].mean()]
         zoom = 6 if not hay_filtro else 9
         resaltar = set(ranchos_filtrados["ranch_id"]) if hay_filtro else None
-        m = _mapa_principal(ranchos, hotspots, resaltar_ids=resaltar, centro=centro, zoom=zoom, zonas_df=zonas)
-        if hay_filtro:
+        m = _mapa_principal(ranchos_pais, hotspots, resaltar_ids=resaltar, centro=centro, zoom=zoom, zonas_df=zonas)
+        # en LATAM siempre se encuadra a las fincas (el pais elegido o todas)
+        if hay_filtro or ES_LATAM:
             # encuadre exacto a la(s) zona(s) que coinciden con el filtro (busqueda, tipo o
             # region), esten o no en el ranking de riesgo - el zoom fijo de arriba es solo
             # el punto de partida antes de ajustar a los limites reales de la geometria
@@ -892,12 +927,19 @@ with col_mapa:
 
 # ============================== KPIs ==============================
 
-n_clientes = ranchos["customer_name"].nunique()
-n_riesgo_max = int((avisos["risk_level"] == "3/3").sum()) if avisos is not None else 0
-n_riesgo_alto = int((avisos["risk_level"] == "2/3").sum()) if avisos is not None else 0
-n_riesgo_vig = int((avisos["risk_level"] == "1/3").sum()) if avisos is not None else 0
+avisos_pais, hotspots_pais = avisos, hotspots
 n_incendios = len(incendios) if incendios is not None else 0
-n_perimetro_real = int((ranchos["fuente_geometria"] == "perimetro_dibujado").sum())
+if paises_sel:
+    if avisos is not None:
+        avisos_pais = avisos[avisos["ranch_id"].isin(set(ranchos_pais["ranch_id"]))]
+    if hotspots is not None and not hotspots.empty:
+        hotspots_pais = dentro_de_cajas(hotspots, cajas_de_consulta(ranchos_pais))
+        n_incendios = hotspots_pais["fire_id"].nunique()
+n_clientes = ranchos_pais["customer_name"].nunique()
+n_riesgo_max = int((avisos_pais["risk_level"] == "3/3").sum()) if avisos_pais is not None else 0
+n_riesgo_alto = int((avisos_pais["risk_level"] == "2/3").sum()) if avisos_pais is not None else 0
+n_riesgo_vig = int((avisos_pais["risk_level"] == "1/3").sum()) if avisos_pais is not None else 0
+n_perimetro_real = int((ranchos_pais["fuente_geometria"] == "perimetro_dibujado").sum())
 
 with ph_kpis:
     if RANCHOS_DATA_SOURCE == "snapshot" and "snapshot_exportado_en" in ranchos.columns:
@@ -905,7 +947,7 @@ with ph_kpis:
         st.caption(f"🗂️ Ranchos/clientes: snapshot local del {exportado_en:%Y-%m-%d %H:%M} · los datos de incendio siguen en tiempo real.")
     if fetched_at:
         edad_min = int((datetime.now(timezone.utc) - fetched_at).total_seconds() / 60)
-        st.caption(f"🛰️ Última consulta ({fuente_hotspots}): hace {edad_min} min · ventana de {window_hours}h · {n_clientes} clientes activos, {len(ranchos)} ranchos activos.")
+        st.caption(f"🛰️ Última consulta ({fuente_hotspots}): hace {edad_min} min · ventana de {window_hours}h · {n_clientes} clientes activos, {len(ranchos_pais)} ranchos activos.")
 
     k1, k2, k3, k4 = st.columns(4)
     k1.metric(
@@ -913,14 +955,17 @@ with ph_kpis:
         help="Clientes con al menos un rancho con zonas y/o perímetro dibujados en la app - los ranchos sin ninguna zona dibujada (solo un punto de ubicación) no se cuentan aquí.",
     )
     k2.metric(
-        "Ranchos activos", len(ranchos),
+        "Ranchos activos", len(ranchos_pais),
         help="Ranchos con zonas y/o perímetro dibujados en la app - se excluyen los ranchos sin ninguna zona dibujada (solo un punto de ubicación).",
     )
-    k3.metric("🔵 Con perímetro dibujado", f"{n_perimetro_real} / {len(ranchos)}", help="Ranchos con perímetro real dibujado por el cliente, frente al total (el resto usa unión de zonas de pasto)")
-    k4.metric("🔥 Incendios en España", n_incendios)
+    k3.metric("🔵 Con perímetro dibujado", f"{n_perimetro_real} / {len(ranchos_pais)}", help="Ranchos con perímetro real dibujado por el cliente, frente al total (el resto usa unión de zonas de pasto)")
+    k4.metric(
+        "🔥 Incendios cerca de fincas" if ES_LATAM else "🔥 Incendios en España", n_incendios,
+        help="Incendios detectados a unos 20 km de las fincas, no en todo el país." if ES_LATAM else None,
+    )
 
     k5, k6, k7, k8 = st.columns(4)
-    k5.metric("Hotspots", len(hotspots) if hotspots is not None else 0)
+    k5.metric("Hotspots", len(hotspots_pais) if hotspots_pais is not None else 0)
     k6.metric("🔴 Riesgo máximo", n_riesgo_max)
     k7.metric("🟠 Riesgo alto", n_riesgo_alto)
     k8.metric("🔵 Vigilancia", n_riesgo_vig)
@@ -954,7 +999,14 @@ with col_panel:
                 ranking["_urgencia"] = ranking["ultima_deteccion"].apply(_orden_urgencia)
                 ranking = ranking.sort_values(["_orden", "_urgencia", "distance_km"]).reset_index(drop=True)
                 st.caption(f"{len(ranking)} / {len(avisos)} ganaderías con foco a menos de 10 km, ordenadas de más a menos grave (y, dentro de cada nivel, focos activos antes que controlados).")
-                cambios_ranking = calcular_cambios_ranking(ranking, fetched_at)
+                ranking_historial = ranking
+                if ES_LATAM:
+                    # el historial se calcula sin filtros: elegir un pais no debe mover puestos
+                    ranking_historial = avisos.assign(
+                        _orden=avisos["risk_level"].map(ORDEN_RIESGO),
+                        _urgencia=avisos["ultima_deteccion"].apply(_orden_urgencia),
+                    ).sort_values(["_orden", "_urgencia", "distance_km"])
+                cambios_ranking = calcular_cambios_ranking(ranking_historial, fetched_at)
 
                 for i, aviso in ranking.iterrows():
                     telefono = aviso.get("customer_phone")
@@ -963,8 +1015,9 @@ with col_panel:
                     cambio_ranking = cambios_ranking.get(str(aviso["ranch_id"]))
                     texto_cambio = _texto_cambio_ranking(cambio_ranking)
                     cambio_sufijo = f" · {texto_cambio}" if texto_cambio else ""
+                    pais_sufijo = f"{aviso['pais']} · " if ES_LATAM else ""
                     etiqueta = (
-                        f"#{i + 1} · {aviso['risk_level']}{estado_sufijo}{cambio_sufijo} · "
+                        f"#{i + 1} · {pais_sufijo}{aviso['risk_level']}{estado_sufijo}{cambio_sufijo} · "
                         f"{aviso['ranch_name']} — {aviso['customer_name']}"
                     )
                     titulo = (
@@ -1011,7 +1064,7 @@ with col_panel:
                         ultima_det = aviso.get("ultima_deteccion")
                         c5.metric(
                             "Última act.",
-                            ultima_det.tz_convert("Europe/Madrid").strftime("%d/%m %H:%M") if pd.notna(ultima_det) else "—",
+                            ultima_det.tz_convert(zona_de(aviso)).strftime("%d/%m %H:%M") if pd.notna(ultima_det) else "—",
                             help="Hora local de la detección satelital más reciente de este incendio.",
                         )
 
@@ -1027,7 +1080,8 @@ with col_panel:
                         st.markdown(
                             f"🗂️ **Zona:** {aviso.get('zona_nombre') or '—'} &nbsp;·&nbsp; "
                             f"🐄 **Tipo de ganadería:** {aviso.get('tipo_ganaderia') or '—'} &nbsp;·&nbsp; "
-                            f"🗺️ **Región:** {aviso.get('region') or '—'} &nbsp;·&nbsp; "
+                            + (f"🌎 **País:** {aviso.get('pais')} &nbsp;·&nbsp; " if ES_LATAM else "")
+                            + f"🗺️ **Región:** {aviso.get('region') or '—'} &nbsp;·&nbsp; "
                             f"📍 **Localización del foco:** {aviso.get('lugar') or 'sin resolver'}"
                         )
                         st.info(aviso["mensaje_final"])
@@ -1115,7 +1169,9 @@ with col_panel:
                                         # humedad/precipitacion SI tiene sentido pedirlas en la
                                         # finca (son las condiciones de fondo de la propia finca)
                                         try:
-                                            meteo_72h = obtener_meteo_reciente(centroide.y, centroide.x, horas=72)
+                                            meteo_72h = obtener_meteo_reciente(
+                                                    centroide.y, centroide.x, horas=72, zona_horaria=zona_de(rancho_row),
+                                                )
                                             motivo_sin_meteo = None
                                         except Exception as e:
                                             meteo_72h, motivo_sin_meteo = None, f"{type(e).__name__}: {e}"
@@ -1128,7 +1184,7 @@ with col_panel:
                                         # hacia donde empuja el fuego
                                         try:
                                             meteo_foco_6h = obtener_meteo_reciente(
-                                                aviso["hotspot_lat"], aviso["hotspot_lon"], horas=6,
+                                                aviso["hotspot_lat"], aviso["hotspot_lon"], horas=6, zona_horaria=zona_de(rancho_row),
                                             )
                                             motivo_sin_viento = None
                                         except Exception as e:
@@ -1269,9 +1325,11 @@ with col_panel:
                 columnas_lista = ["ranch_name", "customer_name", "customer_phone", "zona_nombre",
                                    "tipo_ganaderia", "region", "distance_km", "direction_es",
                                    "risk_level", "ring", "estado_foco", "lugar", "acq_datetime"]
+                if ES_LATAM:
+                    columnas_lista.insert(5, "pais")
                 tabla_lista = tabla_lista[columnas_lista].rename(columns={
                     "ranch_name": "Ganadería", "customer_name": "Cliente", "customer_phone": "Teléfono",
-                    "zona_nombre": "Zona", "tipo_ganaderia": "Tipo", "region": "Región",
+                    "zona_nombre": "Zona", "tipo_ganaderia": "Tipo", "pais": "País", "region": "Región",
                     "distance_km": "Distancia (km)", "direction_es": "Dirección", "risk_level": "Riesgo",
                     "ring": "Anillo", "estado_foco": "Estado", "lugar": "Localización del foco",
                     "acq_datetime": "Detección (UTC)",
@@ -1287,7 +1345,7 @@ with col_panel:
                 st.download_button(
                     "⬇ Descargar (CSV)",
                     data=tabla_lista.to_csv(index=False).encode("utf-8-sig"),
-                    file_name=f"avisos_incendios_{datetime.now(timezone.utc):%Y%m%d_%H%M}.csv",
+                    file_name=f"avisos_incendios{'_latam' if ES_LATAM else ''}_{datetime.now(timezone.utc):%Y%m%d_%H%M}.csv",
                     mime="text/csv",
                 )
 

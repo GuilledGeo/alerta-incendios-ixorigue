@@ -1,6 +1,8 @@
 import os
 from pathlib import Path
 
+from .mercado import ES_LATAM
+
 ROOT_DIR = Path(__file__).resolve().parents[1]      # side_projects/alerta_incendios/
 REPO_ROOT = ROOT_DIR.parents[1]                      # ixo-geospacial/
 DATA_DIR = ROOT_DIR / "data"
@@ -11,7 +13,12 @@ OUTPUTS_DIR = ROOT_DIR / "outputs"
 # scripts/exportar_snapshot.py - pensado para el despliegue publico, que no tiene acceso a la BD
 # de produccion. Los datos de incendio (GEE) siguen siendo en tiempo real en ambos casos.
 RANCHOS_DATA_SOURCE = os.getenv("RANCHOS_DATA_SOURCE", "db")
-RANCHOS_SNAPSHOT_PATH = Path(os.getenv("RANCHOS_SNAPSHOT_PATH", str(DATA_DIR / "ranchos_snapshot.gpkg")))
+# LATAM usa su propio archivo (y su propia variable), para que los secrets de una app nunca
+# puedan cargar las fincas de la otra
+RANCHOS_SNAPSHOT_PATH = Path(
+    os.getenv("RANCHOS_SNAPSHOT_LATAM_PATH", str(DATA_DIR / "ranchos_snapshot_latam.gpkg")) if ES_LATAM
+    else os.getenv("RANCHOS_SNAPSHOT_PATH", str(DATA_DIR / "ranchos_snapshot.gpkg"))
+)
 
 # ID (de la URL) de una Google Sheet donde persistir el historial del ranking de riesgo entre
 # reinicios del contenedor de Streamlit Community Cloud, que no tiene disco persistente propio -

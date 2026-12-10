@@ -83,6 +83,25 @@ un servidor desplegado no puede hacer `earthengine authenticate` de forma intera
 1. Conecta este repo en [share.streamlit.io](https://share.streamlit.io), apuntando a `app.py`.
 2. Pega el contenido de tu `secrets.toml` (relleno) en el panel "Secrets" del despliegue.
 
+## Versión LATAM (`app_latam.py`)
+
+Segunda webapp para las ganaderías de Latinoamérica: mismo código, con `MERCADO=LATAM`
+(`src/mercado.py` reúne todo lo que cambia). Añade filtro por país y por provincia/departamento,
+usa la hora local de cada finca, consulta hotspots solo alrededor de cada grupo de fincas y no
+descarta focos del país vecino. El historial del ranking se guarda aparte.
+
+```
+streamlit run app_latam.py
+```
+
+Snapshot: `python scripts/exportar_snapshot.py --latam` (en `ixo-geospacial`) genera
+`data/ranchos_snapshot_latam.gpkg` y `data/snapshot_latam_b64.txt`.
+
+Despliegue: crear en Streamlit Community Cloud una app nueva sobre este mismo repo con
+`app_latam.py` como archivo principal, y en sus Secrets `RANCHOS_DATA_SOURCE = "snapshot"`,
+`RANCHOS_SNAPSHOT_LATAM_B64`, `FIRMS_MAP_KEY`, la cuenta de servicio de GEE y, opcional,
+`RANK_HISTORY_SHEET_ID` (usa su propia pestaña, `ranking_historial_latam`).
+
 ## Qué NO es esta app
 
 No sustituye a ningún sistema de emergencias oficial. Los satélites VIIRS/FIRMS pasan solo unas

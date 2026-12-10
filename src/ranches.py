@@ -8,6 +8,15 @@ from shapely.ops import unary_union
 from sqlalchemy import text
 
 from .config import RANCHOS_DATA_SOURCE, RANCHOS_SNAPSHOT_PATH, REPO_ROOT
+from .mercado import (
+    CODIGOS_BD_LATAM, ES_LATAM, PAISES_LATAM, codigo_pais, nombre_region, zona_horaria_valida,
+)
+
+# codigos constantes de src/mercado.py, nunca texto introducido por un usuario
+FILTRO_PAIS = (
+    'r."Country" IN (' + ", ".join(f"'{c}'" for c in CODIGOS_BD_LATAM) + ")" if ES_LATAM
+    else """r."Country" = 'ES'"""
+)
 
 # filtro de "cliente activo" real: no basta con que el Rancho no este deshabilitado/borrado,
 # el Customer al que pertenece tambien debe estar activo y sin borrar - en produccion hay
@@ -16,9 +25,10 @@ from .config import RANCHOS_DATA_SOURCE, RANCHOS_SNAPSHOT_PATH, REPO_ROOT
 # ademas, se descarta el rancho si NINGUNO de sus dispositivos ha comunicado en las ultimas
 # 48h (Devices.LastSeenOn) - un rancho sin telemetria reciente no aporta valor a una alerta
 # de incendio en "tiempo casi real" (probablemente collar retirado, finca de baja/vacia, etc).
-QUERY_RANCHOS = text("""
+QUERY_RANCHOS = text(f"""
     SELECT r."Id" AS ranch_id, r."Name" AS ranch_name, c."Name" AS customer_name,
            r."Region" AS region,
+           r."Country" AS pais_bd, r."TimeZoneId" AS zona_horaria,
            COALESCE(NULLIF(c."Phone", ''), (
                SELECT bu."Phone" FROM "BaseUsers" bu
                WHERE lower(bu."Email") = lower(c."Email") AND bu."Phone" IS NOT NULL AND bu."Phone" != ''
@@ -27,7 +37,7 @@ QUERY_RANCHOS = text("""
            ST_Y(r."Location"::geometry) AS lat, ST_X(r."Location"::geometry) AS lon
     FROM "Ranches" r
     JOIN "Customers" c ON c."Id" = r."CustomerId"
-    WHERE r."Country" = 'ES' AND r."DeletedAt" IS NULL AND (r."Disabled" IS NOT TRUE)
+    WHERE {FILTRO_PAIS} AND r."DeletedAt" IS NULL AND (r."Disabled" IS NOT TRUE)
       AND r."Location" IS NOT NULL
       AND c."Status" = 'active' AND c."DeletedAt" IS NULL
       AND EXISTS (
@@ -96,13 +106,13 @@ def _normalizar_ccaa(valor) -> str | None:
 
 # todas las zonas activas (perimetro o no) por rancho - se decide en Python cual usar,
 # para poder caer a la union de todas si no hay ninguna marcada IsPerimeter=true
-QUERY_ZONAS = text("""
+QUERY_ZONAS = text(f"""
     SELECT z."RanchId" AS ranch_id, z."IsPerimeter" AS is_perimeter, z."Polygon" AS polygon_wkb,
            z."Name" AS zone_name
     FROM "Zones" z
     JOIN "Ranches" r ON r."Id" = z."RanchId"
     JOIN "Customers" c ON c."Id" = r."CustomerId"
-    WHERE r."Country" = 'ES' AND r."DeletedAt" IS NULL AND (r."Disabled" IS NOT TRUE)
+    WHERE {FILTRO_PAIS} AND r."DeletedAt" IS NULL AND (r."Disabled" IS NOT TRUE)
       AND z."DeletedAt" IS NULL AND z."Active" = TRUE AND z."Polygon" IS NOT NULL
       AND c."Status" = 'active' AND c."DeletedAt" IS NULL
 """)
@@ -192,7 +202,19 @@ def _obtener_ranchos_db() -> gpd.GeoDataFrame:
         .apply(lambda s: ", ".join(dict.fromkeys(s)))
     )
     df_ranchos["tipo_ganaderia"] = df_ranchos["ranch_id"].map(tipo_por_rancho).fillna("Sin especificar")
-    df_ranchos["region"] = df_ranchos["region"].apply(_normalizar_ccaa)
+    if ES_LATAM:
+        df_ranchos["pais_codigo"] = [
+            codigo_pais(p, r, z)
+            for p, r, z in zip(df_ranchos["pais_bd"], df_ranchos["region"], df_ranchos["zona_horaria"])
+        ]
+        df_ranchos = df_ranchos[df_ranchos["pais_codigo"].notna()].copy()
+        df_ranchos["pais"] = df_ranchos["pais_codigo"].map(PAISES_LATAM)
+        df_ranchos["region"] = df_ranchos["region"].apply(nombre_region)
+        df_ranchos["zona_horaria"] = df_ranchos["zona_horaria"].apply(zona_horaria_valida)
+    else:
+        df_ranchos["region"] = df_ranchos["region"].apply(_normalizar_ccaa)
+        df_ranchos = df_ranchos.drop(columns=["zona_horaria"])
+    df_ranchos = df_ranchos.drop(columns=["pais_bd"])
 
     df_zonas["geom"] = df_zonas["polygon_wkb"].apply(_cargar_wkb)
 

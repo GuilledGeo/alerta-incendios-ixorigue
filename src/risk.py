@@ -7,6 +7,7 @@ from shapely.ops import nearest_points
 from .config import CARDINAL_ES, RING_RISK, RING_THRESHOLDS_KM
 from .fires import formatear_duracion, formatear_hace
 from .geo_utils import bearing_deg, bearing_to_cardinal
+from .mercado import ES_LATAM, cajas_de_consulta, dentro_de_cajas, formatear_local, zona_de
 
 # EPSG:3857 (Web Mercator) NO es equidistante: a la latitud de España (~36-43N) infla las
 # distancias medidas directamente sobre sus coordenadas en ~un 25-38% (factor 1/cos(latitud)) -
@@ -95,14 +96,17 @@ def bbox_vista_general(rancho_geom, aspect_ratio: float = MAPA_GENERAL_ASPECT, p
     10km se usa para filtrar los hotspots "cercanos" del resto de mapas/narrativa. Sin esto, el
     mapa (mas ancho que el area de 10km) mostraria terreno sin ningun hotspot en los bordes
     aunque si hubiera focos activos ahi."""
-    outer_ring_3857 = gpd.GeoSeries([anillos_riesgo(rancho_geom)[-1][1]], crs="EPSG:4326").to_crs(CRS_METRICO)
+    outer_ring = gpd.GeoSeries([anillos_riesgo(rancho_geom)[-1][1]], crs="EPSG:4326")
+    # el huso 30N solo sirve para España: en LATAM se usa el huso UTM de la propia finca
+    crs_metrico = outer_ring.estimate_utm_crs() if ES_LATAM else CRS_METRICO
+    outer_ring_3857 = outer_ring.to_crs(crs_metrico)
     minx, miny, maxx, maxy = outer_ring_3857.iloc[0].bounds
     dx, dy = maxx - minx, maxy - miny
     cx, cy = (minx + maxx) / 2, (miny + maxy) / 2
     lado_y = max(dx, dy) * (1 + 2 * padding_frac)
     lado_x = lado_y * aspect_ratio
     caja_3857 = gpd.GeoSeries(
-        [box(cx - lado_x / 2, cy - lado_y / 2, cx + lado_x / 2, cy + lado_y / 2)], crs=CRS_METRICO,
+        [box(cx - lado_x / 2, cy - lado_y / 2, cx + lado_x / 2, cy + lado_y / 2)], crs=crs_metrico,
     )
     return tuple(caja_3857.to_crs("EPSG:4326").iloc[0].bounds)
 
@@ -115,6 +119,7 @@ COLUMNAS_AVISOS = [
     "hotspot_lat", "hotspot_lon", "acq_datetime", "source", "fire_id", "localidad", "municipio",
     "provincia", "lugar", "duracion_horas", "n_detecciones_incendio", "ultima_deteccion",
     "direccion_avance_es", "velocidad_kmh", "avance_confiable", "mensaje_final",
+    "pais", "zona_horaria",
 ]
 
 
@@ -131,6 +136,30 @@ def _ring_label(dist_km: float, dentro: bool) -> str:
 
 
 def evaluar_riesgo(ranchos: gpd.GeoDataFrame, hotspots: pd.DataFrame) -> pd.DataFrame:
+    """Avisos de riesgo (uno por finca) a partir de las fincas y los hotspots."""
+    if not ES_LATAM or hotspots.empty or ranchos.empty:
+        return _evaluar_riesgo_zona(ranchos, hotspots, CRS_METRICO)
+
+    # LATAM abarca muchos husos: cada grupo de fincas cercanas se evalua en su propio huso UTM
+    trozos = []
+    for caja in cajas_de_consulta(ranchos):
+        centros = ranchos.geometry.representative_point()
+        grupo = ranchos[centros.x.between(caja[0], caja[2]) & centros.y.between(caja[1], caja[3])]
+        hs_grupo = dentro_de_cajas(hotspots, [caja])
+        if grupo.empty or hs_grupo.empty:
+            continue
+        avisos = _evaluar_riesgo_zona(grupo, hs_grupo, grupo.estimate_utm_crs())
+        if not avisos.empty:
+            trozos.append(avisos)
+    if not trozos:
+        return pd.DataFrame(columns=COLUMNAS_AVISOS)
+    df = pd.concat(trozos, ignore_index=True)
+    df["_orden"] = df["risk_level"].map({"3/3": 0, "2/3": 1, "1/3": 2})
+    df = df.sort_values(["_orden", "distance_km"]).drop_duplicates("ranch_id").drop(columns="_orden")
+    return df.reset_index(drop=True)
+
+
+def _evaluar_riesgo_zona(ranchos: gpd.GeoDataFrame, hotspots: pd.DataFrame, crs_metrico) -> pd.DataFrame:
     """Para cada par (rancho, hotspot) dentro de 10 km: distancia al perimetro, direccion
     cardinal desde el centroide del rancho, anillo, nivel de riesgo y mensaje de aviso -
     mismo modelo que enriched.map(...) del script GEE original."""
@@ -143,12 +172,12 @@ def evaluar_riesgo(ranchos: gpd.GeoDataFrame, hotspots: pd.DataFrame) -> pd.Data
     # su propio indice, pandas alinea por etiqueta y desincroniza silenciosamente ambas columnas
     # (geometrias a None o emparejadas con el rancho equivocado) si el indice no es 0..n-1
     ranchos = ranchos.reset_index(drop=True)
-    ranchos_m = ranchos.to_crs(CRS_METRICO)
+    ranchos_m = ranchos.to_crs(crs_metrico)
     hotspots = hotspots.reset_index(drop=True)
     hotspots_geom = gpd.GeoSeries(
         [Point(lon, lat) for lon, lat in zip(hotspots["longitude"], hotspots["latitude"])],
         crs="EPSG:4326",
-    ).to_crs(CRS_METRICO).reset_index(drop=True)
+    ).to_crs(crs_metrico).reset_index(drop=True)
 
     # +10% de margen sobre el radio real: CRS_METRICO (EPSG:25830, UTM huso 30N) tiene una
     # distorsion residual pequeña pero no nula lejos de su meridiano central (p.ej. Canarias,
@@ -164,10 +193,10 @@ def evaluar_riesgo(ranchos: gpd.GeoDataFrame, hotspots: pd.DataFrame) -> pd.Data
     # rancho da exactamente los pares a <=10km del poligono real (no del centroide), el mismo
     # criterio que el filtro `dist_km > 10` de antes, sin recorrer el producto cartesiano completo
     ranchos_buffer = gpd.GeoDataFrame(
-        {"_ranch_idx": ranchos_m.index}, geometry=ranchos_m.geometry.buffer(radio_max_m), crs=CRS_METRICO,
+        {"_ranch_idx": ranchos_m.index}, geometry=ranchos_m.geometry.buffer(radio_max_m), crs=crs_metrico,
     )
     hotspots_puntos = gpd.GeoDataFrame(
-        {"_hs_idx": hotspots.index}, geometry=hotspots_geom, crs=CRS_METRICO,
+        {"_hs_idx": hotspots.index}, geometry=hotspots_geom, crs=crs_metrico,
     )
     pares = gpd.sjoin(hotspots_puntos, ranchos_buffer, predicate="within", how="inner")
 
@@ -189,7 +218,7 @@ def evaluar_riesgo(ranchos: gpd.GeoDataFrame, hotspots: pd.DataFrame) -> pd.Data
         # necesita ser exacta en distancia) - el numero que de verdad importa se recalcula
         # despues con Geod.inv(), la unica forma libre de distorsion en cualquier punto de España
         punto_cercano_m = nearest_points(rancho.geometry, hs_geom_m)[0]
-        punto_cercano_4326 = gpd.GeoSeries([punto_cercano_m], crs=CRS_METRICO).to_crs("EPSG:4326").iloc[0]
+        punto_cercano_4326 = gpd.GeoSeries([punto_cercano_m], crs=crs_metrico).to_crs("EPSG:4326").iloc[0]
         _, _, dist_m = _GEOD.inv(punto_cercano_4326.x, punto_cercano_4326.y, hs["longitude"], hs["latitude"])
         dist_km = dist_m / 1000.0
         if dist_km > RING_THRESHOLDS_KM[-1]:
@@ -202,7 +231,8 @@ def evaluar_riesgo(ranchos: gpd.GeoDataFrame, hotspots: pd.DataFrame) -> pd.Data
         cardinal = bearing_to_cardinal(brng)
         ring = _ring_label(dist_km, dentro)
         riesgo = RING_RISK.get(ring, "1/3")
-        ts_local = hs["acq_datetime"].tz_convert("Europe/Madrid").strftime("%Y-%m-%d %H:%M %Z")
+        zona_horaria = zona_de(rancho)
+        ts_local = formatear_local(hs["acq_datetime"], zona_horaria)
 
         # info del incendio (cluster) al que pertenece este hotspot, si ya se calculo
         # (src/fires.py) - opcional, evaluar_riesgo tambien funciona sin ello
@@ -227,7 +257,7 @@ def evaluar_riesgo(ranchos: gpd.GeoDataFrame, hotspots: pd.DataFrame) -> pd.Data
         )
         frase_ultima = ""
         if pd.notna(ultima_deteccion) and ultima_deteccion != hs["acq_datetime"]:
-            ultima_local = ultima_deteccion.tz_convert("Europe/Madrid").strftime("%Y-%m-%d %H:%M %Z")
+            ultima_local = formatear_local(ultima_deteccion, zona_horaria)
             frase_ultima = f" Última actualización del foco: {ultima_local} ({formatear_hace(ultima_deteccion)})."
         frase_avance = ""
         if avance_confiable and direccion_avance_es and pd.notna(velocidad_kmh):
@@ -274,6 +304,8 @@ def evaluar_riesgo(ranchos: gpd.GeoDataFrame, hotspots: pd.DataFrame) -> pd.Data
             "velocidad_kmh": velocidad_kmh,
             "avance_confiable": avance_confiable,
             "mensaje_final": mensaje,
+            "pais": rancho.get("pais"),
+            "zona_horaria": zona_horaria,
         })
 
     if not filas:

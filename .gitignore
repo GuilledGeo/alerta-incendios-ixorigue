@@ -15,3 +15,4 @@ data/*.geojson
 
 # estado en vivo del ranking de riesgo (para las flechas de subida/bajada) - se regenera solo
 data/ranking_historial.json
+data/ranking_historial_latam.json

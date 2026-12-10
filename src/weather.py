@@ -22,7 +22,8 @@ _CACHE_TTL_S = 600
 _cache = {}
 
 
-def obtener_meteo_reciente(lat: float, lon: float, horas: int = 6) -> pd.DataFrame:
+def obtener_meteo_reciente(lat: float, lon: float, horas: int = 6,
+                           zona_horaria: str = "Europe/Madrid") -> pd.DataFrame:
     """Viento (direccion/velocidad/rafaga) + temperatura/humedad de las ultimas `horas` horas
     completas, via la API forecast de Open-Meteo (sin API key) con `past_days` - mismo patron
     que thi_ganaderias/src/weather.py:obtener_temp_humedad_horaria_reciente, sin depender de BD
@@ -34,7 +35,7 @@ def obtener_meteo_reciente(lat: float, lon: float, horas: int = 6) -> pd.DataFra
     90=E...) - para saber hacia donde SOPLA (y por tanto hacia donde empuja el fuego) hay que
     sumarle 180 grados.
     """
-    clave_cache = (round(lat, 2), round(lon, 2), horas)
+    clave_cache = (round(lat, 2), round(lon, 2), horas, zona_horaria)
     ahora = time.monotonic()
     en_cache = _cache.get(clave_cache)
     if en_cache is not None and ahora - en_cache[0] < _CACHE_TTL_S:
@@ -56,7 +57,7 @@ def obtener_meteo_reciente(lat: float, lon: float, horas: int = 6) -> pd.DataFra
                     # (desde la medianoche de "ayer" hasta ahora), nunca 72h completas
                     "past_days": min(max(math.ceil(horas / 24), 1), 92),
                     "forecast_days": 1,
-                    "timezone": "Europe/Madrid",
+                    "timezone": zona_horaria,
                 },
                 timeout=20,
             )
@@ -101,7 +102,7 @@ def obtener_meteo_reciente(lat: float, lon: float, horas: int = 6) -> pd.DataFra
     # directamente contra pd.Timestamp.now() sin fijar la zona desalineaba el filtro y podia
     # devolver un DataFrame vacio (o con las horas mas recientes de menos) segun la zona horaria
     # del servidor, no de la ubicacion real de la finca.
-    ahora_madrid = pd.Timestamp.now(tz="Europe/Madrid").tz_localize(None).floor("h")
+    ahora_madrid = pd.Timestamp.now(tz=zona_horaria).tz_localize(None).floor("h")
     df = df[df["fecha_hora"] <= ahora_madrid].tail(horas).reset_index(drop=True)
     _cache[clave_cache] = (ahora, df)
     return df

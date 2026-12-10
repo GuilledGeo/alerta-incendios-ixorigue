@@ -150,7 +150,9 @@ def calcular_avance(hotspots: pd.DataFrame, velocidad_min_kmh: float = 0.15) -> 
             "velocidad_kmh": velocidad, "avance_confiable": True,
         })
 
-    return pd.DataFrame(filas)
+    return pd.DataFrame(filas, columns=[
+        "fire_id", "direccion_avance", "direccion_avance_es", "velocidad_kmh", "avance_confiable",
+    ])
 
 
 def formatear_duracion(horas: float) -> str:

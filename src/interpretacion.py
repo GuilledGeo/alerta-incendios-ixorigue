@@ -10,6 +10,7 @@ import pandas as pd
 
 from .fires import formatear_hace
 from .geo_utils import bearing_deg
+from .mercado import formatear_local, zona_de
 
 
 def interpretar_riesgo(aviso_row, hotspots_mismo_fuego: pd.DataFrame | None = None) -> list[str]:
@@ -26,7 +27,7 @@ def interpretar_riesgo(aviso_row, hotspots_mismo_fuego: pd.DataFrame | None = No
         # mas de 1h de diferencia: hay actividad del mismo incendio mas reciente que la que
         # disparo este aviso concreto, en otro punto del incendio (no necesariamente cerca)
         if (ultima_deteccion_fuego - ultima_deteccion_finca).total_seconds() > 3600:
-            ts = ultima_deteccion_fuego.tz_convert("Europe/Madrid").strftime("%d/%m %H:%M %Z")
+            ts = formatear_local(ultima_deteccion_fuego, zona_de(aviso_row), "%d/%m %H:%M %Z")
             partes.append(
                 f"Aunque el foco más cercano a su finca lleva un tiempo sin nueva actividad, "
                 f"este mismo incendio sigue registrando detecciones más recientes en otros "

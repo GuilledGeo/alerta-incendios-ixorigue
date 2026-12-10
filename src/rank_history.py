@@ -4,6 +4,7 @@ import os
 import pandas as pd
 
 from .config import DATA_DIR, RANK_HISTORY_SHEET_ID
+from .mercado import ES_LATAM
 
 # guarda, por ganaderia, la posicion Y la flecha (tipo/delta) del ULTIMO CAMBIO REAL de puesto en
 # el ranking de riesgo de app.py - ver conversacion 2026-07-28/29. Mientras la posicion no cambie
@@ -11,14 +12,15 @@ from .config import DATA_DIR, RANK_HISTORY_SHEET_ID
 # neutro): el usuario prefiere ver "sigue subida desde la ultima vez que se movio" antes que ver
 # la flecha desaparecer nada mas dejar de moverse durante un ciclo. Solo se sobreescribe el
 # estado guardado de una ganaderia cuando de verdad cambia de puesto.
-RANK_HISTORY_PATH = DATA_DIR / "ranking_historial.json"
+_SUFIJO = "_latam" if ES_LATAM else ""
+RANK_HISTORY_PATH = DATA_DIR / f"ranking_historial{_SUFIJO}.json"
 
 # si RANK_HISTORY_SHEET_ID esta configurada, el historial se guarda en esa Google Sheet en vez
 # de en el archivo local - Streamlit Community Cloud no tiene disco persistente, y sin esto el
 # ranking se resetea cada vez que el contenedor se reinicia (duerme por inactividad o se
 # redespliega). Un unico worksheet con el JSON entero en una celda basta, no hace falta una fila
 # por rancho.
-_HOJA_NOMBRE = "ranking_historial"
+_HOJA_NOMBRE = f"ranking_historial{_SUFIJO}"
 _CELDA = "A1"
 
 
