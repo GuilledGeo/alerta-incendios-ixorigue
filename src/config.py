@@ -49,10 +49,10 @@ RING_RISK = {
 # semaforo visto desde fuera hacia dentro: 5-10 km verde (menor riesgo), 3-5 km amarillo,
 # 0-3 km / dentro rojo (mayor riesgo) - ver conversacion 2026-07-28
 COLORS_RING = {
-    "Dentro (0 km)": "#d62728",
-    "0-3 km": "#d62728",
-    "3-5 km": "#ffd166",
-    "5-10 km": "#06d6a0",
+    "Dentro (0 km)": "#D20707",
+    "0-3 km": "#D20707",
+    "3-5 km": "#F4C210",
+    "5-10 km": "#82A046",
 }
 
 CARDINAL_ES = {
@@ -70,9 +70,9 @@ CARDINAL_ES = {
 HOTSPOT_AGE_BINS_H = [6, 12, 24, 48, 72]
 HOTSPOT_AGE_COLORS = {
     "≤6h": "#a21caf",
-    "6-12h": "#dc2626",
+    "6-12h": "#D20707",
     "12-24h": "#f97316",
-    "24-48h": "#eab308",
-    "48-72h": "#65a30d",
-    ">72h": "#6b7280",
+    "24-48h": "#F4C210",
+    "48-72h": "#82A046",
+    ">72h": "#8E8E8E",
 }

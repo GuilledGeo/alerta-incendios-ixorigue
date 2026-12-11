@@ -23,6 +23,8 @@ Productos de datos fuera del backend: alerta de incendios en producción como ap
 - 28 | Producción · fincas LATAM con zonas y collares comunicando en 48 h (AR 17, PY 5, UY 4, CL 1, VE 1), 2026-12-10
 
 ### Hitos
+- 2026-12-11 | Investigada una alerta de tormentas para Paraguay y Argentina: viable con avisos oficiales y rayos por satélite (docs/investigacion_tormentas.md)
+- 2026-12-11 | Aplicado el diseño CowPro a todo el código del proyecto (Figtree, colores, tamaños, sin sombras, degradados ni emojis) y retirados los logos antiguos
 - 2026-12-11 | Adoptada la marca CowPro: nombre y logo sustituidos en los textos visibles del código (sin ejecutar los informes)
 - 2026-12-10 | Reducido el snapshot LATAM de los secrets de 1.800 a 229 KB sin cambios en lo que muestra la app
 - 2026-12-10 | Creada la app de incendios para LATAM (app_latam.py) con filtro por país; probada en local y subida a GitHub, pendiente de crear la app en Streamlit
@@ -32,6 +34,7 @@ Productos de datos fuera del backend: alerta de incendios en producción como ap
 - 2026-07-15 | Ixorigue Panel IA (Streamlit) con recomendaciones sobre datos reales
 
 ### Próximos pasos
+- Alerta de tormentas: decidir canal del aviso y probar el cruce de avisos oficiales (DMH, SMN) con las fincas
 - Comprobar que la app de España sigue bien tras la subida del 10-dic
 - Desplegar app_latam.py en Streamlit Community Cloud con sus secrets y refrescar el snapshot LATAM periódicamente
 - Corregir en la BD las fincas de Paraguay marcadas como PR y revisar la finca «Chile prueba»
@@ -39,6 +42,7 @@ Productos de datos fuera del backend: alerta de incendios en producción como ap
 - Mantener o archivar el panel regional de Limousin (datos congelados en el código)
 
 ### Riesgos
+- El plan gratuito de Open-Meteo, usado por la app de incendios, no permite uso comercial
 - Dos repos de incendios sin sincronización automática
 
 ### Figuras

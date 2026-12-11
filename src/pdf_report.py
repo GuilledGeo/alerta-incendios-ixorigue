@@ -28,6 +28,14 @@ if _rasterio_spec and _rasterio_spec.origin:
 import contextily as ctx
 import geopandas as gpd
 import matplotlib
+# Marca CowPro (Figtree y colores): kit en cowpro_marca/
+import sys as _cp_sys, pathlib as _cp_path
+for _cp in _cp_path.Path(__file__).resolve().parents:
+    if (_cp / "cowpro_marca").is_dir():
+        _cp_sys.path.append(str(_cp))
+        import cowpro_marca
+        cowpro_marca.aplicar()
+        break
 matplotlib.use("Agg")  # sin pantalla (Streamlit Cloud/servidor) - debe fijarse antes de pyplot
 import matplotlib.patheffects as pe
 import matplotlib.pyplot as plt
@@ -59,9 +67,9 @@ from .weather import obtener_meteo_reciente
 LOGO_PATH = Path(__file__).resolve().parents[1] / "logo_cowpro.png"
 
 RISK_BADGE = {
-    "3/3": ("#ef4444", "RIESGO MÁXIMO"),
+    "3/3": ("#D20707", "RIESGO MÁXIMO"),
     "2/3": ("#f97316", "RIESGO ALTO"),
-    "1/3": ("#3b82f6", "VIGILANCIA"),
+    "1/3": ("#2C8DED", "VIGILANCIA"),
 }
 
 CRS_METRICO = "EPSG:3857"
@@ -172,7 +180,7 @@ def _mapa_general(rancho_row, hotspots_vista_general, aviso_row) -> BytesIO:
     fig, ax = plt.subplots(figsize=(11, 11 / MAPA_GENERAL_ASPECT))
 
     rancho_3857 = gpd.GeoSeries([rancho_geom], crs="EPSG:4326").to_crs(CRS_METRICO)
-    rancho_3857.plot(ax=ax, color="#ffd166", alpha=0.4, edgecolor="#7c1d0f", linewidth=2.2, zorder=4)
+    rancho_3857.plot(ax=ax, color="#F4C210", alpha=0.4, edgecolor="#D20707", linewidth=2.2, zorder=4)
 
     # extent = anillo de 10km (igual que _mapa_anillos), no el bbox de los hotspots - asi ambos
     # mapas comparten exactamente la misma escala de vista
@@ -189,7 +197,7 @@ def _mapa_general(rancho_row, hotspots_vista_general, aviso_row) -> BytesIO:
 
     foco_3857 = gpd.GeoSeries([Point(aviso_row["hotspot_lon"], aviso_row["hotspot_lat"])],
                               crs="EPSG:4326").to_crs(CRS_METRICO).iloc[0]
-    ax.scatter([foco_3857.x], [foco_3857.y], marker="*", s=280, color="#dc2626",
+    ax.scatter([foco_3857.x], [foco_3857.y], marker="*", s=280, color="#D20707",
                edgecolor="white", linewidth=0.8, zorder=6)
 
     _preparar_ejes_mapa(
@@ -201,8 +209,8 @@ def _mapa_general(rancho_row, hotspots_vista_general, aviso_row) -> BytesIO:
     ax.set_title("Vista general", fontsize=10, pad=10)
 
     handles = [
-        mpatches.Patch(facecolor="#ffd166", alpha=0.4, edgecolor="#7c1d0f", label="Perímetro de la finca"),
-        mlines.Line2D([], [], marker="*", linestyle="", color="#dc2626", markeredgecolor="white",
+        mpatches.Patch(facecolor="#F4C210", alpha=0.4, edgecolor="#D20707", label="Perímetro de la finca"),
+        mlines.Line2D([], [], marker="*", linestyle="", color="#D20707", markeredgecolor="white",
                       markersize=13, label="Foco que dispara este aviso"),
     ] + _handles_leyenda_hotspots(hotspots_vista_general)
     ax.legend(handles=handles, loc="upper left", fontsize=6, framealpha=0.88, edgecolor="none")
@@ -240,7 +248,7 @@ def _mapa_anillos(rancho_row, hotspots_cercanos, aviso_row) -> BytesIO:
     outer_ring_3857 = geoms_extent[0]  # tras el reversed(), el primero anadido es el de 10km
 
     rancho_3857 = gpd.GeoSeries([rancho_geom], crs="EPSG:4326").to_crs(CRS_METRICO)
-    rancho_3857.plot(ax=ax, color="#ffd166", alpha=0.4, edgecolor="#7c1d0f", linewidth=2.2, zorder=4)
+    rancho_3857.plot(ax=ax, color="#F4C210", alpha=0.4, edgecolor="#D20707", linewidth=2.2, zorder=4)
     centroide_3857 = rancho_3857.iloc[0].centroid
 
     # solo los focos DENTRO del anillo de 10km - los que quedan fuera ya se ven en el mapa de
@@ -286,9 +294,9 @@ def _mapa_anillos(rancho_row, hotspots_cercanos, aviso_row) -> BytesIO:
         rotation=angulo_linea, rotation_mode="anchor",
     )
     txt_dist.set_path_effects([pe.withStroke(linewidth=2.2, foreground="black")])
-    ax.scatter([foco_3857.x], [foco_3857.y], marker="*", s=300, color="#dc2626",
+    ax.scatter([foco_3857.x], [foco_3857.y], marker="*", s=300, color="#D20707",
                edgecolor="white", linewidth=0.8, zorder=6)
-    ax.scatter([centroide_3857.x], [centroide_3857.y], marker="o", s=55, color="#1d4ed8",
+    ax.scatter([centroide_3857.x], [centroide_3857.y], marker="o", s=55, color="#2C8DED",
                edgecolor="white", linewidth=0.6, zorder=6)
 
     # fecha/hora del foco concreto que dispara este aviso, junto a su estrella - distinta de la
@@ -297,7 +305,7 @@ def _mapa_anillos(rancho_row, hotspots_cercanos, aviso_row) -> BytesIO:
     ts_foco_aviso = aviso_row["acq_datetime"].tz_convert(zona_de(rancho_row)).strftime("%d/%m %H:%M")
     txt_foco = ax.annotate(
         ts_foco_aviso, xy=(foco_3857.x, foco_3857.y), xytext=(8, 8), textcoords="offset points",
-        ha="left", fontsize=7.5, fontweight="bold", color="#dc2626", zorder=7,
+        ha="left", fontsize=7.5, fontweight="bold", color="#D20707", zorder=7,
     )
     txt_foco.set_path_effects([pe.withStroke(linewidth=2, foreground="white")])
 
@@ -320,10 +328,10 @@ def _mapa_anillos(rancho_row, hotspots_cercanos, aviso_row) -> BytesIO:
     )
 
     handles = [
-        mpatches.Patch(facecolor="#ffd166", alpha=0.4, edgecolor="#7c1d0f", label="Perímetro de la finca"),
-        mlines.Line2D([], [], marker="o", linestyle="", color="#1d4ed8", markeredgecolor="white",
+        mpatches.Patch(facecolor="#F4C210", alpha=0.4, edgecolor="#D20707", label="Perímetro de la finca"),
+        mlines.Line2D([], [], marker="o", linestyle="", color="#2C8DED", markeredgecolor="white",
                       markersize=7, label="Centro de la finca"),
-        mlines.Line2D([], [], marker="*", linestyle="", color="#dc2626", markeredgecolor="white",
+        mlines.Line2D([], [], marker="*", linestyle="", color="#D20707", markeredgecolor="white",
                       markersize=13, label="Foco que dispara este aviso"),
     ] + _handles_leyenda_hotspots(hotspots_dentro)
     ax.legend(handles=handles, loc="upper left", fontsize=6.5, framealpha=0.88, edgecolor="none")
@@ -364,26 +372,26 @@ def _grafico_viento(
     for i, (_, fila) in enumerate(meteo_df.iterrows()):
         direccion_sopla = math.radians((fila["direccion_grados"] + 180) % 360)
         ax.scatter([direccion_sopla], [fila["velocidad_kmh"]], s=tamanos[i], color=colores[i],
-                   edgecolor="#1e3a5f", linewidth=0.5, zorder=5, alpha=0.92)
+                   edgecolor="#375218", linewidth=0.5, zorder=5, alpha=0.92)
         # hora de cada punto (hora local), para saber a que momento corresponde cada lectura sin
         # tener que adivinarlo solo por el tono/tamano del punto
         etiqueta_hora = ax.annotate(
             fila["fecha_hora"].strftime("%H:%M"), xy=(direccion_sopla, fila["velocidad_kmh"]),
-            xytext=(6, 6), textcoords="offset points", fontsize=6, color="#1e3a5f", zorder=7,
+            xytext=(6, 6), textcoords="offset points", fontsize=6, color="#375218", zorder=7,
         )
         etiqueta_hora.set_path_effects([pe.withStroke(linewidth=2, foreground="white")])
 
     if bearing_foco_a_finca is not None:
         ang = math.radians(bearing_foco_a_finca)
-        ax.plot([ang, ang], [0, vmax], color="#dc2626", linewidth=2.2, linestyle="--", zorder=4)
+        ax.plot([ang, ang], [0, vmax], color="#D20707", linewidth=2.2, linestyle="--", zorder=4)
         ax.text(ang, vmax * 1.1, "Su finca", ha="center", va="center", fontsize=7.5,
-                color="#dc2626", fontweight="bold")
+                color="#D20707", fontweight="bold")
 
     if bearing_finca_a_foco is not None:
         ang_foco = math.radians(bearing_finca_a_foco)
         r_foco = vmax * 0.55
         ax.scatter([ang_foco], [r_foco], marker="*", s=220, color="#f97316",
-                   edgecolor="black", linewidth=0.6, zorder=6)
+                   edgecolor="#303030", linewidth=0.6, zorder=6)
         ax.text(ang_foco, r_foco * 1.28, "Foco activo", ha="center", va="center", fontsize=7,
                 color="#f97316", fontweight="bold")
 
@@ -396,7 +404,7 @@ def _grafico_viento(
     ax.tick_params(axis="y", labelsize=6)
     ax.text(
         0.5, -0.1, "Radio del punto = velocidad del viento en km/h  ·  Fuente: Open-Meteo (datos horarios)",
-        transform=ax.transAxes, ha="center", fontsize=6.5, color="#555",
+        transform=ax.transAxes, ha="center", fontsize=6.5, color="#606060",
     )
 
     buf = BytesIO()
@@ -415,15 +423,15 @@ def _grafico_meteo_24h(meteo_24h: pd.DataFrame) -> BytesIO:
     fig, ax_temp = plt.subplots(figsize=(6.6, 5.4))
     horas_local = meteo_24h["fecha_hora"].dt.strftime("%H:%M")
 
-    ax_temp.plot(horas_local, meteo_24h["temp_c"], color="#dc2626", linewidth=2, marker="o", markersize=3)
-    ax_temp.set_ylabel("Temperatura (°C)", color="#dc2626", fontsize=9)
-    ax_temp.tick_params(axis="y", labelcolor="#dc2626", labelsize=8)
+    ax_temp.plot(horas_local, meteo_24h["temp_c"], color="#D20707", linewidth=2, marker="o", markersize=3)
+    ax_temp.set_ylabel("Temperatura (°C)", color="#D20707", fontsize=9)
+    ax_temp.tick_params(axis="y", labelcolor="#D20707", labelsize=8)
     ax_temp.tick_params(axis="x", labelsize=6.5, rotation=60)
 
     ax_hum = ax_temp.twinx()
-    ax_hum.plot(horas_local, meteo_24h["humedad_pct"], color="#1d4ed8", linewidth=2, marker="o", markersize=3)
-    ax_hum.set_ylabel("Humedad relativa (%)", color="#1d4ed8", fontsize=9)
-    ax_hum.tick_params(axis="y", labelcolor="#1d4ed8", labelsize=8)
+    ax_hum.plot(horas_local, meteo_24h["humedad_pct"], color="#2C8DED", linewidth=2, marker="o", markersize=3)
+    ax_hum.set_ylabel("Humedad relativa (%)", color="#2C8DED", fontsize=9)
+    ax_hum.tick_params(axis="y", labelcolor="#2C8DED", labelsize=8)
 
     ax_temp.set_title(
         "Temperatura y humedad — últimas 24h\n(Fuente: Open-Meteo)", fontsize=9, pad=10,
@@ -442,18 +450,18 @@ def _grafico_meteo_24h(meteo_24h: pd.DataFrame) -> BytesIO:
 
 
 def _badge_texto(risk_level: str) -> tuple[str, str]:
-    return RISK_BADGE.get(risk_level, ("#6b7280", risk_level))
+    return RISK_BADGE.get(risk_level, ("#8E8E8E", risk_level))
 
 
-COLOR_MARCA = "#7c1d0f"
-COLOR_MARCA_CLARO = "#f2ede6"
+COLOR_MARCA = "#D20707"
+COLOR_MARCA_CLARO = "#F8F8F8"
 
 
 def _pie_pagina(canvas, doc):
     """Numero de pagina + linea de marca, igual en todas las paginas (onPage callback de
     SimpleDocTemplate - reportlab no numera paginas automaticamente)."""
     canvas.saveState()
-    canvas.setFont("Helvetica", 7.5)
+    canvas.setFont("Figtree", 7.5)
     canvas.setFillColor(rl_colors.grey)
     canvas.drawString(1.8 * cm, 1 * cm, "CowPro — Panel de riesgo de incendio")
     canvas.drawRightString(A4[0] - 1.8 * cm, 1 * cm, f"Página {doc.page}")
@@ -549,7 +557,7 @@ def generar_pdf_aviso(
     estilo_normal = ParagraphStyle("normal_es", parent=styles["Normal"], fontSize=10, leading=14, spaceAfter=8)
     estilo_destacado = ParagraphStyle("destacado_es", parent=estilo_normal, fontSize=10.5, leading=15)
     estilo_matiz = ParagraphStyle(
-        "matiz_es", parent=estilo_normal, fontSize=9.3, leading=13, textColor=rl_colors.HexColor("#555"),
+        "matiz_es", parent=estilo_normal, fontSize=9.3, leading=13, textColor=rl_colors.HexColor("#606060"),
     )
     estilo_titulo = ParagraphStyle(
         "titulo_es", parent=styles["Heading1"], fontSize=17, textColor=rl_colors.HexColor(COLOR_MARCA), spaceAfter=2,
@@ -559,7 +567,7 @@ def generar_pdf_aviso(
         textColor=rl_colors.HexColor(COLOR_MARCA),
     )
     estilo_pie_informe = ParagraphStyle("footer_es", parent=styles["Normal"], fontSize=7.5, textColor=rl_colors.grey)
-    estilo_pie_titulo = ParagraphStyle("footer_titulo_es", parent=estilo_pie_informe, fontName="Helvetica-Bold")
+    estilo_pie_titulo = ParagraphStyle("footer_titulo_es", parent=estilo_pie_informe, fontName="Figtree-Bold")
 
     color_badge, label_badge = _badge_texto(aviso_row["risk_level"])
     _, _, estado_texto = estado_foco(aviso_row.get("ultima_deteccion"))
@@ -593,7 +601,7 @@ def generar_pdf_aviso(
 
     estilo_banner = ParagraphStyle(
         "banner_es", parent=styles["Normal"], fontSize=16, textColor=rl_colors.white,
-        fontName="Helvetica-Bold", alignment=1, leading=20,
+        fontName="Figtree-Bold", alignment=1, leading=20,
     )
 
     story = []
@@ -648,8 +656,8 @@ def generar_pdf_aviso(
         ("BACKGROUND", (0, 0), (-1, 0), rl_colors.HexColor(COLOR_MARCA_CLARO)),
         ("TEXTCOLOR", (0, 0), (-1, 0), rl_colors.HexColor(COLOR_MARCA)),
         ("FONTSIZE", (0, 0), (-1, -1), 9),
-        ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-        ("GRID", (0, 0), (-1, -1), 0.5, rl_colors.HexColor("#d8d2c8")),
+        ("FONTNAME", (0, 0), (-1, 0), "Figtree-Bold"),
+        ("GRID", (0, 0), (-1, -1), 0.5, rl_colors.HexColor("#D2D4D4")),
         ("ALIGN", (0, 0), (-1, -1), "CENTER"),
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
         ("TOPPADDING", (0, 0), (-1, -1), 6),
@@ -694,13 +702,13 @@ def generar_pdf_aviso(
 
     estilo_leyenda_estado = ParagraphStyle(
         "leyenda_estado_es", parent=estilo_normal, fontSize=8.3, leading=11,
-        textColor=rl_colors.white, fontName="Helvetica-Bold", alignment=1, spaceAfter=0,
+        textColor=rl_colors.white, fontName="Figtree-Bold", alignment=1, spaceAfter=0,
     )
     badges_estado = [
         ("Reciente", f"detectado hace &lt;{ESTADO_FOCO_RECIENTE_H}h", "#a21caf"),
-        ("Activo", f"{ESTADO_FOCO_RECIENTE_H}-{ESTADO_FOCO_ACTIVO_H}h sin nueva detección", "#ef4444"),
-        ("En seguimiento", f"{ESTADO_FOCO_ACTIVO_H}-{ESTADO_FOCO_CONTROLADO_H}h sin detección", "#eab308"),
-        ("Controlado / extinto", f"&gt;{ESTADO_FOCO_CONTROLADO_H}h sin detección", "#22c55e"),
+        ("Activo", f"{ESTADO_FOCO_RECIENTE_H}-{ESTADO_FOCO_ACTIVO_H}h sin nueva detección", "#D20707"),
+        ("En seguimiento", f"{ESTADO_FOCO_ACTIVO_H}-{ESTADO_FOCO_CONTROLADO_H}h sin detección", "#F4C210"),
+        ("Controlado / extinto", f"&gt;{ESTADO_FOCO_CONTROLADO_H}h sin detección", "#82A046"),
     ]
     tabla_estado = Table(
         [[Paragraph(f"{nombre}<br/><font size=6.5>{detalle}</font>", estilo_leyenda_estado)
@@ -807,8 +815,8 @@ def generar_pdf_aviso(
             ("BACKGROUND", (0, 0), (-1, 0), rl_colors.HexColor(COLOR_MARCA_CLARO)),
             ("TEXTCOLOR", (0, 0), (-1, 0), rl_colors.HexColor(COLOR_MARCA)),
             ("FONTSIZE", (0, 0), (-1, -1), 8.5),
-            ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-            ("GRID", (0, 0), (-1, -1), 0.5, rl_colors.HexColor("#d8d2c8")),
+            ("FONTNAME", (0, 0), (-1, 0), "Figtree-Bold"),
+            ("GRID", (0, 0), (-1, -1), 0.5, rl_colors.HexColor("#D2D4D4")),
             ("ALIGN", (0, 0), (-1, -1), "CENTER"),
             ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
             ("TOPPADDING", (0, 0), (-1, -1), 5),

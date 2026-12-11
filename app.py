@@ -30,6 +30,14 @@ import folium
 import geopandas as gpd
 import pandas as pd
 import plotly.graph_objects as go
+# Marca CowPro (Figtree y colores): kit en cowpro_marca/
+import sys as _cp_sys, pathlib as _cp_path
+for _cp in _cp_path.Path(__file__).resolve().parents:
+    if (_cp / "cowpro_marca").is_dir():
+        _cp_sys.path.append(str(_cp))
+        import cowpro_marca
+        cowpro_marca.aplicar()
+        break
 import streamlit as st
 from folium.plugins import MeasureControl
 from shapely.geometry import Point
@@ -80,7 +88,8 @@ from src.rank_history import calcular_cambios_ranking
 from src.risk import anillos_riesgo, bbox_vista_general, estado_foco, evaluar_riesgo
 from src.weather import obtener_meteo_reciente
 
-st.set_page_config(page_title="Alerta de incendios LATAM — CowPro" if ES_LATAM else "Alerta de incendios — CowPro", layout="wide", page_icon="🔥", initial_sidebar_state="collapsed")
+st.set_page_config(page_title="Alerta de incendios LATAM — CowPro" if ES_LATAM else "Alerta de incendios — CowPro", layout="wide", initial_sidebar_state="collapsed")
+cowpro_marca.streamlit()
 
 # logo en base64 para incrustarlo directamente en el HTML de la cabecera (ix-hero) - un simple
 # st.image() al lado quedaria fuera del degradado de la cabecera y desalineado con el titulo
@@ -92,17 +101,17 @@ else:
     LOGO_B64 = None
 
 COLOR_FUENTE = {
-    "perimetro_dibujado": "#3b82f6",
-    "union_de_zonas": "#22c55e",
+    "perimetro_dibujado": "#2C8DED",
+    "union_de_zonas": "#82A046",
 }
 DASH_FUENTE = {
     "perimetro_dibujado": None,
     "union_de_zonas": None,
 }
 RISK_BADGE = {
-    "3/3": ("#ef4444", "RIESGO MÁXIMO"),
+    "3/3": ("#D20707", "RIESGO MÁXIMO"),
     "2/3": ("#f97316", "RIESGO ALTO"),
-    "1/3": ("#3b82f6", "VIGILANCIA"),
+    "1/3": ("#2C8DED", "VIGILANCIA"),
 }
 ORDEN_RIESGO = {"3/3": 0, "2/3": 1, "1/3": 2}
 # desempate por urgencia temporal dentro de cada nivel de riesgo: con datos frescos (FIRMS API
@@ -127,18 +136,18 @@ st.markdown(f"""
     section[data-testid="stSidebar"] {{display: none;}}
 
     .ix-hero {{
-        background: linear-gradient(120deg, #7c1d0f 0%, #b8380f 45%, #d9631a 100%);
+        background-color:#D20707;
         border-radius: 12px;
         padding: 12px 20px;
         color: #fff;
-        box-shadow: 0 6px 18px rgba(184,56,15,0.25);
+        
         display: flex;
         align-items: baseline;
         gap: 14px;
         flex-wrap: wrap;
     }}
     .ix-hero h1 {{margin: 0; font-size: 1.3rem; font-weight: 700; letter-spacing: -0.01em; white-space: nowrap;}}
-    .ix-hero p {{margin: 0; opacity: 0.9; font-size: 0.82rem;}}
+    .ix-hero p {{margin: 0; opacity: 0.9; font-size: .875rem;}}
     .ix-hero-logo {{
         margin-left: auto;
         align-self: center;
@@ -152,13 +161,13 @@ st.markdown(f"""
     .ix-toolbar {{
         background-color: rgba(127,127,127,0.06);
         border: 1px solid rgba(127,127,127,0.15);
-        border-radius: 10px;
+        border-radius: 8px;
         padding: 8px 16px 0px 16px;
         margin: 8px 0 8px 0;
     }}
     .ix-toolbar div[data-testid="stTextInput"] label,
     .ix-toolbar div[data-testid="stMultiSelect"] label,
-    .ix-toolbar div[data-testid="stSlider"] label {{font-size: 0.72rem;}}
+    .ix-toolbar div[data-testid="stSlider"] label {{font-size: .75rem;}}
 
     div[data-testid="stMetric"] {{
         background-color: rgba(127,127,127,0.06);
@@ -166,7 +175,7 @@ st.markdown(f"""
         border-radius: 8px;
         padding: 6px 10px;
     }}
-    div[data-testid="stMetric"] label {{font-size: 0.68rem; opacity: 0.75;}}
+    div[data-testid="stMetric"] label {{font-size: .75rem; opacity: 0.75;}}
     div[data-testid="stMetricValue"] {{font-size: 1.1rem;}}
 
     .ix-section-title {{
@@ -182,7 +191,7 @@ st.markdown(f"""
         display: inline-block;
         padding: 2px 9px;
         border-radius: 999px;
-        font-size: 0.68rem;
+        font-size: .75rem;
         font-weight: 700;
         color: #fff;
         letter-spacing: 0.02em;
@@ -192,9 +201,9 @@ st.markdown(f"""
         border: 1px solid rgba(127,127,127,0.15);
         border-radius: 8px;
     }}
-    div[data-testid="stExpander"] summary {{font-size: 0.85rem; padding: 6px 10px;}}
+    div[data-testid="stExpander"] summary {{font-size: .875rem; padding: 6px 10px;}}
 
-    .ix-legend {{opacity: 0.7; font-size: 0.74rem; margin-bottom: 4px;}}
+    .ix-legend {{opacity: 0.7; font-size: .75rem; margin-bottom: 4px;}}
 
     /* paneles con scroll interno, para que la pagina entera no haga scroll */
     div[data-testid="stVerticalBlockBorderWrapper"] > div > div[data-testid="stVerticalBlock"] {{
@@ -294,7 +303,7 @@ def _filtrar_ranchos(df, texto, regiones):
 
 
 def _badge_html(risk_level: str) -> str:
-    color, label = RISK_BADGE.get(risk_level, ("#6b7280", risk_level))
+    color, label = RISK_BADGE.get(risk_level, ("#8E8E8E", risk_level))
     return f'<span class="ix-badge" style="background-color:{color}">{label} · {risk_level}</span>'
 
 
@@ -323,11 +332,11 @@ def _texto_cambio_ranking(cambio) -> str:
         return ""
     tipo, delta = cambio
     if tipo == "nuevo":
-        return "🆕 Nuevo"
+        return "Nuevo"
     if tipo == "sube":
         # sube puestos en el ranking de RIESGO = mas peligro = rojo
-        return f"🔴▲{delta}"
-    return f"🟢▼{delta}"
+        return f"▲{delta}"
+    return f"▼{delta}"
 
 
 def _badge_cambio_ranking_html(cambio) -> str:
@@ -338,12 +347,12 @@ def _badge_cambio_ranking_html(cambio) -> str:
         return ""
     tipo, delta = cambio
     if tipo == "nuevo":
-        return '<span class="ix-badge" style="background-color:#7c3aed">🆕 Nuevo</span>'
+        return '<span class="ix-badge"style="background-color:#7c3aed">Nuevo</span>'
     if tipo == "sube":
         # sube puestos en el ranking de RIESGO = mas peligro = rojo (no verde, aunque "subir"
         # suene a positivo en otros contextos) - y bajar puestos = menos peligro = verde
-        return f'<span class="ix-badge" style="background-color:#dc2626">🔼 {delta}</span>'
-    return f'<span class="ix-badge" style="background-color:#16a34a">🔽 {delta}</span>'
+        return f'<span class="ix-badge"style="background-color:#D20707">{delta}</span>'
+    return f'<span class="ix-badge"style="background-color:#82A046">{delta}</span>'
 
 
 def _grafico_viento_interactivo(meteo_df: pd.DataFrame, bearing_foco_a_finca, bearing_finca_a_foco) -> go.Figure:
@@ -364,7 +373,7 @@ def _grafico_viento_interactivo(meteo_df: pd.DataFrame, bearing_foco_a_finca, be
     # quede pegado (y recortado) justo en el borde del grafico, como pasaba antes
     vmax_datos = max(meteo_df["velocidad_kmh"].max(), 1) * 1.25
     vmax_eje = vmax_datos * 1.22
-    COLOR_TEXTO = "#e5e7eb"
+    COLOR_TEXTO = "#E8EAEA"
     COLOR_REJILLA = "rgba(255,255,255,0.18)"
 
     fig = go.Figure()
@@ -380,11 +389,11 @@ def _grafico_viento_interactivo(meteo_df: pd.DataFrame, bearing_foco_a_finca, be
     if bearing_foco_a_finca is not None:
         fig.add_trace(go.Scatterpolar(
             r=[0, vmax_datos], theta=[bearing_foco_a_finca, bearing_foco_a_finca], mode="lines",
-            line=dict(color="#ef4444", width=2.5, dash="dash"), name="Rumbo hacia su finca",
+            line=dict(color="#D20707", width=2.5, dash="dash"), name="Rumbo hacia su finca",
             hoverinfo="skip", showlegend=False,
         ))
         fig.add_annotation(
-            text="Su finca", showarrow=False, font=dict(size=11, color="#ef4444"),
+            text="Su finca", showarrow=False, font=dict(size=11, color="#D20707"),
             x=0.5 + 0.47 * math.sin(math.radians(bearing_foco_a_finca)),
             y=0.5 + 0.47 * math.cos(math.radians(bearing_foco_a_finca)),
             xref="paper", yref="paper",
@@ -420,7 +429,7 @@ def _grafico_viento_interactivo(meteo_df: pd.DataFrame, bearing_foco_a_finca, be
                 tickfont=dict(color=COLOR_TEXTO, size=11),
             ),
         ),
-        title=dict(text="💨 Radar de viento — hacia dónde sopla", font=dict(size=13, color=COLOR_TEXTO)),
+        title=dict(text="Radar de viento — hacia dónde sopla", font=dict(size=13, color=COLOR_TEXTO)),
         margin=dict(t=60, b=10, l=20, r=20), height=340,
     )
     return fig
@@ -436,29 +445,29 @@ def _grafico_temp_humedad_interactivo(meteo_df: pd.DataFrame) -> go.Figure:
     fig = go.Figure()
     fig.add_trace(go.Scatter(
         x=horas_txt, y=meteo_df["temp_c"], mode="lines+markers", name="Temperatura (°C)",
-        line=dict(color="#ef4444", width=2.2), marker=dict(size=5),
+        line=dict(color="#D20707", width=2.2), marker=dict(size=5),
         hovertemplate="%{x} · %{y:.0f}°C<extra></extra>", yaxis="y1",
     ))
     fig.add_trace(go.Scatter(
         x=horas_txt, y=meteo_df["humedad_pct"], mode="lines+markers", name="Humedad (%)",
-        line=dict(color="#3b82f6", width=2.2), marker=dict(size=5),
+        line=dict(color="#2C8DED", width=2.2), marker=dict(size=5),
         hovertemplate="%{x} · %{y:.0f}%<extra></extra>", yaxis="y2",
     ))
-    COLOR_TEXTO = "#e5e7eb"
+    COLOR_TEXTO = "#E8EAEA"
     fig.update_layout(
         paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
-        title=dict(text="🌡️💧 Temperatura y humedad — últimas 24h", font=dict(size=13, color=COLOR_TEXTO)),
+        title=dict(text="Temperatura y humedad — últimas 24h", font=dict(size=13, color=COLOR_TEXTO)),
         showlegend=False,
         xaxis=dict(
             title=dict(text="Hora", font=dict(color=COLOR_TEXTO)),
             tickfont=dict(color=COLOR_TEXTO, size=9), gridcolor="rgba(255,255,255,0.1)",
         ),
         yaxis=dict(
-            title=dict(text="Temperatura (°C)", font=dict(color="#ef4444")), tickfont=dict(color="#ef4444"),
+            title=dict(text="Temperatura (°C)", font=dict(color="#D20707")), tickfont=dict(color="#D20707"),
             gridcolor="rgba(255,255,255,0.1)",
         ),
         yaxis2=dict(
-            title=dict(text="Humedad relativa (%)", font=dict(color="#3b82f6")), tickfont=dict(color="#3b82f6"),
+            title=dict(text="Humedad relativa (%)", font=dict(color="#2C8DED")), tickfont=dict(color="#2C8DED"),
             overlaying="y", side="right", showgrid=False,
         ),
         margin=dict(t=60, b=10, l=10, r=10), height=340,
@@ -491,7 +500,7 @@ def _tooltip_zona(row, incluir_tipo: bool = False, zona_individual: str | None =
         lineas.append(customer_name)
     telefono = row.get("customer_phone")
     if pd.notna(telefono) and telefono:
-        lineas.append(f"📞 {telefono}")
+        lineas.append(f"{telefono}")
     if incluir_tipo and row.get("tipo_ganaderia"):
         lineas.append(row["tipo_ganaderia"])
     if zona_individual:
@@ -528,7 +537,7 @@ def _mapa_principal(ranchos_df, hotspots_df, resaltar_ids=None, centro=None, zoo
         color = COLOR_FUENTE[row["fuente_geometria"]]
         dash = DASH_FUENTE[row["fuente_geometria"]]
         style_props = {
-            "color": "#ffd166" if resaltado else color,
+            "color": "#F4C210" if resaltado else color,
             "weight": 4 if resaltado else 1.5,
             "fillOpacity": 0.35 if resaltado else 0.12,
             "dashArray": dash if (dash and not resaltado) else "",
@@ -565,7 +574,7 @@ def _mapa_principal(ranchos_df, hotspots_df, resaltar_ids=None, centro=None, zoo
             style_function=_style_rancho,
             # al pasar el cursor sobre una zona, se resalta con borde grueso y color destacado
             # para saber de un vistazo cual es, independientemente de su estilo base
-            highlight_function=lambda _f: {"weight": 5, "color": "#ffd166", "fillOpacity": 0.5},
+            highlight_function=lambda _f: {"weight": 5, "color": "#F4C210", "fillOpacity": 0.5},
             tooltip=folium.GeoJsonTooltip(fields=["tooltip"], aliases=[""], labels=False, sticky=True),
         ).add_to(m)
 
@@ -573,7 +582,7 @@ def _mapa_principal(ranchos_df, hotspots_df, resaltar_ids=None, centro=None, zoo
         # a escala de continente los poligonos son invisibles: un punto por finca la localiza
         for _, row in ranchos_df.iterrows():
             folium.CircleMarker(
-                location=[row["lat"], row["lon"]], radius=4, color="#1d4ed8", weight=2,
+                location=[row["lat"], row["lon"]], radius=4, color="#2C8DED", weight=2,
                 fill=True, fill_color="#fff", fill_opacity=0.9,
                 tooltip=_tooltip_zona(row, incluir_tipo=True),
             ).add_to(m)
@@ -672,7 +681,7 @@ def _mapa_mini_aviso(rancho_row, aviso_row, hotspots_cercanos, posiciones_animal
 
     folium.GeoJson(
         rancho_row["geometry"].__geo_interface__,
-        style_function=lambda _f: {"color": "#ffd166", "weight": 3, "fillOpacity": 0.15},
+        style_function=lambda _f: {"color": "#F4C210", "weight": 3, "fillOpacity": 0.15},
         tooltip=_tooltip_zona(rancho_row),
     ).add_to(m)
 
@@ -692,7 +701,7 @@ def _mapa_mini_aviso(rancho_row, aviso_row, hotspots_cercanos, posiciones_animal
     punto_mas_cercano = nearest_points(rancho_row["geometry"], foco_point)[0]
     folium.PolyLine(
         locations=[[punto_mas_cercano.y, punto_mas_cercano.x], [aviso_row["hotspot_lat"], aviso_row["hotspot_lon"]]],
-        color="#ffd166", weight=2, dash_array="6,6",
+        color="#F4C210", weight=2, dash_array="6,6",
         tooltip=f"{aviso_row['distance_km']:.1f} km",
     ).add_to(m)
 
@@ -702,8 +711,8 @@ def _mapa_mini_aviso(rancho_row, aviso_row, hotspots_cercanos, posiciones_animal
             hace_h = (ahora - pos["ultima_posicion"]).total_seconds() / 3600.0
             folium.CircleMarker(
                 location=[pos["lat"], pos["lon"]],
-                radius=4, color="#38bdf8", fill=True, fill_color="#38bdf8", fill_opacity=0.9,
-                tooltip=f"🐾 {pos.get('specie_es') or 'Animal'} · hace {formatear_duracion(hace_h)}",
+                radius=4, color="#2C8DED", fill=True, fill_color="#2C8DED", fill_opacity=0.9,
+                tooltip=f"{pos.get('specie_es') or 'Animal'} · hace {formatear_duracion(hace_h)}",
             ).add_to(m)
 
     MeasureControl(
@@ -737,7 +746,7 @@ with ph_header:
         logo_html = f'<div class="ix-hero-logo"><img src="data:image/png;base64,{LOGO_B64}" alt="CowPro"></div>' if LOGO_B64 else ""
         st.markdown(f"""
         <div class="ix-hero">
-            <h1>🔥 Panel de riesgo de incendio{" · LATAM" if ES_LATAM else ""}</h1>
+            <h1>Panel de riesgo de incendio{"· LATAM"if ES_LATAM else ""}</h1>
             <p>CowPro — cruce automático de ranchos de clientes {"de Latinoamérica" if ES_LATAM else "ES"} contra hotspots de incendio en tiempo casi real</p>
             {logo_html}
         </div>
@@ -747,8 +756,8 @@ with ph_header:
             st.markdown(f"""
 **Ranchos y su geometría** — solo se incluyen ranchos con geometría real dibujada por el cliente,
 en este orden de preferencia:
-1. 🔵 **Perímetro real**: el límite que el cliente dibujó en la app (`Zones` marcada como perímetro).
-2. 🟢 **Unión de zonas**: si no hay perímetro, se unen todas las parcelas de pasto activas del rancho.
+1.  **Perímetro real**: el límite que el cliente dibujó en la app (`Zones` marcada como perímetro).
+2.  **Unión de zonas**: si no hay perímetro, se unen todas las parcelas de pasto activas del rancho.
 
 Los ranchos sin ninguna zona dibujada (solo un punto de ubicación) no se muestran en este panel.
 
@@ -766,7 +775,7 @@ Cada punto del mapa se colorea según su antigüedad (morado = recién detectado
 naranja, amarillo, verde oliva y finalmente gris — probablemente ya extinguido — cuanto más
 antigua es la detección dentro de la ventana consultada).
 
-**⚠️ No es monitorización continua** — estos satélites son de órbita polar y solo sobrevuelan cada
+** No es monitorización continua** — estos satélites son de órbita polar y solo sobrevuelan cada
 punto {"del territorio" if ES_LATAM else "de España"} unas pocas veces al día:
 - VIIRS NOAA-20 y VIIRS SNPP: ~2 pasadas/día cada uno (una diurna, una nocturna).
 - MODIS (Terra/Aqua): pasadas adicionales, ~2/día combinadas.
@@ -784,7 +793,7 @@ más cercano y se asigna un anillo:
 - **5–10 km** → riesgo `{RING_RISK["5-10 km"]}` (vigilancia)
 - **Más de 10 km** → sin aviso
 
-En el mapa de cada aviso (pestaña "🏆 Ranking de riesgo") se dibujan estos tres anillos como zonas
+En el mapa de cada aviso (pestaña "Ranking de riesgo") se dibujan estos tres anillos como zonas
 de seguridad alrededor del perímetro real del rancho, para visualizar de un vistazo cuánto margen
 queda hasta el siguiente nivel de riesgo.
 
@@ -876,11 +885,11 @@ with col_mapa:
 
     col_titulo_mapa, col_quitar_foco = st.columns([5, 1.3])
     with col_titulo_mapa:
-        subtitulo = f"🗺️ Mapa de ranchos — {len(ranchos_filtrados)} / {len(ranchos)}"
+        subtitulo = f"Mapa de ranchos — {len(ranchos_filtrados)} / {len(ranchos)}"
         if hay_filtro or paises_sel:
             subtitulo += "  ·  filtrado"
         if foco_id is not None:
-            subtitulo += "  ·  🎯 zona seleccionada"
+            subtitulo += "  ·   zona seleccionada"
         st.markdown(f'<div class="ix-section-title">{subtitulo}</div>', unsafe_allow_html=True)
     with col_quitar_foco:
         if foco_id is not None and st.button("✖ Quitar foco", width="stretch"):
@@ -891,8 +900,8 @@ with col_mapa:
         f'<span style="color:{color}">●</span> {label}' for label, color in HOTSPOT_AGE_COLORS.items()
     )
     st.markdown(
-        '<p class="ix-legend">🔵 Perímetro real &nbsp;·&nbsp; 🟢 Unión de zonas &nbsp;·&nbsp; '
-        '🟡 Coincide con el filtro/foco &nbsp;·&nbsp; '
+        '<p class="ix-legend">Perímetro real &nbsp;·&nbsp;  Unión de zonas &nbsp;·&nbsp; '
+        'Coincide con el filtro/foco &nbsp;·&nbsp; '
         f'Hotspots por antigüedad: {leyenda_hotspots}</p>',
         unsafe_allow_html=True,
     )
@@ -944,10 +953,10 @@ n_perimetro_real = int((ranchos_pais["fuente_geometria"] == "perimetro_dibujado"
 with ph_kpis:
     if RANCHOS_DATA_SOURCE == "snapshot" and "snapshot_exportado_en" in ranchos.columns:
         exportado_en = pd.to_datetime(ranchos["snapshot_exportado_en"].iloc[0]).tz_convert("Europe/Madrid")
-        st.caption(f"🗂️ Ranchos/clientes: snapshot local del {exportado_en:%Y-%m-%d %H:%M} · los datos de incendio siguen en tiempo real.")
+        st.caption(f"Ranchos/clientes: snapshot local del {exportado_en:%Y-%m-%d %H:%M} · los datos de incendio siguen en tiempo real.")
     if fetched_at:
         edad_min = int((datetime.now(timezone.utc) - fetched_at).total_seconds() / 60)
-        st.caption(f"🛰️ Última consulta ({fuente_hotspots}): hace {edad_min} min · ventana de {window_hours}h · {n_clientes} clientes activos, {len(ranchos_pais)} ranchos activos.")
+        st.caption(f"Última consulta ({fuente_hotspots}): hace {edad_min} min · ventana de {window_hours}h · {n_clientes} clientes activos, {len(ranchos_pais)} ranchos activos.")
 
     k1, k2, k3, k4 = st.columns(4)
     k1.metric(
@@ -958,24 +967,24 @@ with ph_kpis:
         "Ranchos activos", len(ranchos_pais),
         help="Ranchos con zonas y/o perímetro dibujados en la app - se excluyen los ranchos sin ninguna zona dibujada (solo un punto de ubicación).",
     )
-    k3.metric("🔵 Con perímetro dibujado", f"{n_perimetro_real} / {len(ranchos_pais)}", help="Ranchos con perímetro real dibujado por el cliente, frente al total (el resto usa unión de zonas de pasto)")
+    k3.metric("Con perímetro dibujado", f"{n_perimetro_real} / {len(ranchos_pais)}", help="Ranchos con perímetro real dibujado por el cliente, frente al total (el resto usa unión de zonas de pasto)")
     k4.metric(
-        "🔥 Incendios cerca de fincas" if ES_LATAM else "🔥 Incendios en España", n_incendios,
+        "Incendios cerca de fincas"if ES_LATAM else "Incendios en España", n_incendios,
         help="Incendios detectados a unos 20 km de las fincas, no en todo el país." if ES_LATAM else None,
     )
 
     k5, k6, k7, k8 = st.columns(4)
     k5.metric("Hotspots", len(hotspots_pais) if hotspots_pais is not None else 0)
-    k6.metric("🔴 Riesgo máximo", n_riesgo_max)
-    k7.metric("🟠 Riesgo alto", n_riesgo_alto)
-    k8.metric("🔵 Vigilancia", n_riesgo_vig)
+    k6.metric("Riesgo máximo", n_riesgo_max)
+    k7.metric("Riesgo alto", n_riesgo_alto)
+    k8.metric("Vigilancia", n_riesgo_vig)
 
 # ============================== PANEL DERECHO CON PESTAÑAS (misma altura que el mapa) ==============================
 
 PANEL_HEIGHT = MAP_HEIGHT - 42  # descuenta la fila de pestañas
 
 with col_panel:
-    tab_ranking, tab_lista = st.tabs(["🏆 Ranking de riesgo", "📋 Lista de ganaderías"])
+    tab_ranking, tab_lista = st.tabs(["Ranking de riesgo", "Lista de ganaderías"])
 
     # ---- RANKING DE GANADERIAS EN RIESGO ----
     with tab_ranking:
@@ -1026,7 +1035,7 @@ with col_panel:
                         f'{_badge_cambio_ranking_html(cambio_ranking)} '
                         f'&nbsp; <b>{aviso["ranch_name"]}</b> '
                         f'&nbsp;·&nbsp; {aviso["customer_name"]}'
-                        + (f" &nbsp;·&nbsp; 📞 {telefono}" if pd.notna(telefono) and telefono else "")
+                        + (f"&nbsp;·&nbsp;  {telefono}"if pd.notna(telefono) and telefono else "")
                     )
                     # el estado abierto/cerrado del expander se guarda aparte en session_state
                     # (en vez de fiarse del expanded=(i==0) fijo con el que arranca) porque la
@@ -1045,7 +1054,7 @@ with col_panel:
                             st.markdown(titulo, unsafe_allow_html=True)
                         with col_boton_foco:
                             if st.button(
-                                "🔎 Centrar mapa general", key=f"foco_btn_{aviso['ranch_id']}", width="stretch",
+                                "Centrar mapa general", key=f"foco_btn_{aviso['ranch_id']}", width="stretch",
                                 help="Centra y hace zoom en el MAPA GRANDE de la izquierda sobre esta finca (no genera nada nuevo, solo mueve la vista).",
                             ):
                                 st.session_state["foco_ranch_id"] = aviso["ranch_id"]
@@ -1070,19 +1079,19 @@ with col_panel:
 
                         if aviso.get("avance_confiable"):
                             st.markdown(
-                                f"🧭 **Tendencia de avance estimada:** hacia el {aviso['direccion_avance_es']} "
+                                f"**Tendencia de avance estimada:** hacia el {aviso['direccion_avance_es']} "
                                 f"&nbsp;·&nbsp; ~{aviso['velocidad_kmh']:.1f} km/h "
                                 f"(orientativa, a partir de las detecciones satelitales — no un modelo de propagación real)"
                             )
                         else:
-                            st.caption("🧭 Datos insuficientes para estimar la tendencia de avance de este incendio.")
+                            st.caption("Datos insuficientes para estimar la tendencia de avance de este incendio.")
 
                         st.markdown(
-                            f"🗂️ **Zona:** {aviso.get('zona_nombre') or '—'} &nbsp;·&nbsp; "
-                            f"🐄 **Tipo de ganadería:** {aviso.get('tipo_ganaderia') or '—'} &nbsp;·&nbsp; "
-                            + (f"🌎 **País:** {aviso.get('pais')} &nbsp;·&nbsp; " if ES_LATAM else "")
-                            + f"🗺️ **Región:** {aviso.get('region') or '—'} &nbsp;·&nbsp; "
-                            f"📍 **Localización del foco:** {aviso.get('lugar') or 'sin resolver'}"
+                            f"**Zona:** {aviso.get('zona_nombre') or '—'} &nbsp;·&nbsp; "
+                            f"**Tipo de ganadería:** {aviso.get('tipo_ganaderia') or '—'} &nbsp;·&nbsp; "
+                            + (f"**País:** {aviso.get('pais')} &nbsp;·&nbsp; "if ES_LATAM else "")
+                            + f"**Región:** {aviso.get('region') or '—'} &nbsp;·&nbsp; "
+                            f"**Localización del foco:** {aviso.get('lugar') or 'sin resolver'}"
                         )
                         st.info(aviso["mensaje_final"])
                         st.caption(f"Foco que dispara este aviso: {aviso['source']} · {aviso['acq_datetime']:%Y-%m-%d %H:%M} UTC")
@@ -1096,7 +1105,7 @@ with col_panel:
 
                         col_centrar_btn, col_mapa_btn, col_meteo_btn, col_pdf_btn = st.columns(4)
 
-                        # mismo mecanismo que el boton "🔎 Centrar mapa general" de la cabecera
+                        # mismo mecanismo que el boton "Centrar mapa general"de la cabecera
                         # del aviso (session_state["foco_ranch_id"]) - se repite aqui, junto al
                         # resto de botones de abajo, para no tener que volver a subir al
                         # principio de la tarjeta tras haberla desplegado y leido. Texto/help
@@ -1107,7 +1116,7 @@ with col_panel:
                         # que no conoce ya la app
                         with col_centrar_btn:
                             if st.button(
-                                "🔎 Centrar mapa general", key=f"centrar_btn_{aviso['ranch_id']}", width="stretch",
+                                "Centrar mapa general", key=f"centrar_btn_{aviso['ranch_id']}", width="stretch",
                                 help="Centra y hace zoom en el MAPA GRANDE de la izquierda sobre esta finca (no genera nada nuevo, solo mueve la vista).",
                             ):
                                 st.session_state["foco_ranch_id"] = aviso["ranch_id"]
@@ -1125,7 +1134,7 @@ with col_panel:
                         mostrar_mapa = st.session_state[key_mapa_visible]
                         with col_mapa_btn:
                             if st.button(
-                                "🔥 Ocultar mapa del incendio" if mostrar_mapa else "🔥 Ver mapa del incendio",
+                                "Ocultar mapa del incendio"if mostrar_mapa else "Ver mapa del incendio",
                                 key=f"toggle_mapa_{aviso['ranch_id']}", width="stretch",
                                 help="Genera un mapa APARTE, de cerca, solo de este incendio: anillos de seguridad y focos cercanos a la finca. También centra el mapa grande de la izquierda sobre esta finca.",
                             ):
@@ -1154,7 +1163,7 @@ with col_panel:
                         mostrar_meteo = st.session_state[key_meteo_visible]
                         with col_meteo_btn:
                             if st.button(
-                                "🌤️ Ocultar meteorología" if mostrar_meteo else "🌤️ Ver meteorología",
+                                "Ocultar meteorología"if mostrar_meteo else "Ver meteorología",
                                 key=f"toggle_meteo_{aviso['ranch_id']}", width="stretch",
                                 help="Viento, temperatura y humedad recientes en la finca (Open-Meteo) - los mismos datos que salen en el informe PDF.",
                             ):
@@ -1202,7 +1211,7 @@ with col_panel:
                         # satelite), mas lento que el mini-mapa, de ahi mantenerlo aparte
                         key_pdf = f"pdf_bytes_{aviso['ranch_id']}"
                         with col_pdf_btn:
-                            if st.button("📄 Generar informe PDF", key=f"gen_pdf_{aviso['ranch_id']}", width="stretch"):
+                            if st.button("Generar informe PDF", key=f"gen_pdf_{aviso['ranch_id']}", width="stretch"):
                                 with st.spinner("Generando informe PDF (mapas + meteo)..."):
                                     hs_mismo_fuego = _hotspots_mismo_fuego_de(aviso, hotspots)
                                     hs_vista_general = _hotspots_vista_general_de(rancho_row, hotspots)
@@ -1212,7 +1221,7 @@ with col_panel:
                                 st.session_state[key_expander_abierto] = True
                             if key_pdf in st.session_state:
                                 st.download_button(
-                                    "⬇ Descargar informe PDF", data=st.session_state[key_pdf],
+                                    "Descargar informe PDF", data=st.session_state[key_pdf],
                                     file_name=f"informe_incendio_{aviso['ranch_name']}.pdf".replace(" ", "_"),
                                     mime="application/pdf", key=f"dl_pdf_{aviso['ranch_id']}", width="stretch",
                                 )
@@ -1249,14 +1258,14 @@ with col_panel:
                             hay_viento = meteo_foco_6h is not None and not meteo_foco_6h.empty
                             viento = interpretar_viento(meteo_foco_6h, bearing_foco_a_finca) if hay_viento else interpretar_viento(None, None)
 
-                            st.markdown("**🌤️ Condiciones meteorológicas**")
+                            st.markdown("** Condiciones meteorológicas**")
                             if viento["frase_velocidad"]:
                                 st.markdown(f"**{viento['frase_velocidad']}**")
                             if viento["frase_direccion"]:
                                 st.caption(viento["frase_direccion"])
                             if hay_viento:
                                 st.caption(
-                                    "📍 Velocidad y dirección del viento medidas en la ubicación del foco "
+                                    "Velocidad y dirección del viento medidas en la ubicación del foco "
                                     "más cercano, no en la finca — el viento puede soplar en otra dirección "
                                     "en la finca por el terreno o el microclima local."
                                 )
@@ -1295,7 +1304,7 @@ with col_panel:
                                         fig_viento = _grafico_viento_interactivo(meteo_foco_6h, bearing_foco_a_finca, bearing_finca_a_foco)
                                         st.plotly_chart(fig_viento, width="stretch", key=f"viento_radar_{aviso['ranch_id']}")
                                     else:
-                                        st.caption("💨 No se han podido obtener datos de viento en el foco.")
+                                        st.caption("No se han podido obtener datos de viento en el foco.")
                                         if motivo_sin_viento:
                                             st.caption(f"Motivo técnico: {motivo_sin_viento}")
                                 with gv2:
@@ -1343,7 +1352,7 @@ with col_panel:
                 st.dataframe(tabla_lista, width="stretch", height=PANEL_HEIGHT - 90)
 
                 st.download_button(
-                    "⬇ Descargar (CSV)",
+                    "Descargar (CSV)",
                     data=tabla_lista.to_csv(index=False).encode("utf-8-sig"),
                     file_name=f"avisos_incendios{'_latam' if ES_LATAM else ''}_{datetime.now(timezone.utc):%Y%m%d_%H%M}.csv",
                     mime="text/csv",
@@ -1367,7 +1376,7 @@ with col_panel:
                     rancho_fila = ranchos.loc[ranchos["ranch_id"] == aviso_fila["ranch_id"]].iloc[0]
                     key_pdf_fila = f"pdf_bytes_lista_{aviso_fila['ranch_id']}"
                     with col_gen:
-                        if st.button("📄 Generar", key=f"gen_pdf_lista_{aviso_fila['ranch_id']}", width="stretch"):
+                        if st.button("Generar", key=f"gen_pdf_lista_{aviso_fila['ranch_id']}", width="stretch"):
                             with st.spinner("Generando informe PDF..."):
                                 hs_cercanos_fila = _hotspots_cercanos_de(rancho_fila, hotspots)
                                 hs_mismo_fuego_fila = _hotspots_mismo_fuego_de(aviso_fila, hotspots)
@@ -1379,7 +1388,7 @@ with col_panel:
                     with col_dl:
                         if key_pdf_fila in st.session_state:
                             st.download_button(
-                                "⬇ PDF", data=st.session_state[key_pdf_fila],
+                                "PDF", data=st.session_state[key_pdf_fila],
                                 file_name=f"informe_incendio_{aviso_fila['ranch_name']}.pdf".replace(" ", "_"),
                                 mime="application/pdf", key=f"dl_pdf_lista_{aviso_fila['ranch_id']}", width="stretch",
                             )

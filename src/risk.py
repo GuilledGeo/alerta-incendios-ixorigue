@@ -46,15 +46,15 @@ def estado_foco(ultima_deteccion) -> tuple[str, str, str]:
     <6h = reciente (morado, la deteccion mas fresca posible), 6-24h = activo, 24-48h = en
     seguimiento (zona gris entre ambos umbrales), >=48h = controlado."""
     if pd.isna(ultima_deteccion):
-        return "", "#6b7280", ""
+        return "", "#8E8E8E", ""
     horas = (pd.Timestamp.now(tz="UTC") - ultima_deteccion).total_seconds() / 3600.0
     if horas < ESTADO_FOCO_RECIENTE_H:
-        return "🟣 Foco reciente", "#a21caf", "Reciente"
+        return "Foco reciente", "#a21caf", "Reciente"
     if horas < ESTADO_FOCO_ACTIVO_H:
-        return "🔥 Foco activo", "#ef4444", "Activo"
+        return "Foco activo", "#D20707", "Activo"
     if horas >= ESTADO_FOCO_CONTROLADO_H:
-        return "✅ Foco controlado", "#22c55e", "Controlado"
-    return "🟡 En seguimiento", "#eab308", "En seguimiento"
+        return "Foco controlado", "#82A046", "Controlado"
+    return "En seguimiento", "#F4C210", "En seguimiento"
 
 
 ANILLOS_LABELS = ["0-3 km", "3-5 km", "5-10 km"]  # deben coincidir en orden con RING_THRESHOLDS_KM
