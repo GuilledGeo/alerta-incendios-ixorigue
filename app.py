@@ -80,11 +80,11 @@ from src.rank_history import calcular_cambios_ranking
 from src.risk import anillos_riesgo, bbox_vista_general, estado_foco, evaluar_riesgo
 from src.weather import obtener_meteo_reciente
 
-st.set_page_config(page_title="Alerta de incendios LATAM — Ixorigue" if ES_LATAM else "Alerta de incendios — Ixorigue", layout="wide", page_icon="🔥", initial_sidebar_state="collapsed")
+st.set_page_config(page_title="Alerta de incendios LATAM — CowPro" if ES_LATAM else "Alerta de incendios — CowPro", layout="wide", page_icon="🔥", initial_sidebar_state="collapsed")
 
 # logo en base64 para incrustarlo directamente en el HTML de la cabecera (ix-hero) - un simple
 # st.image() al lado quedaria fuera del degradado de la cabecera y desalineado con el titulo
-_LOGO_PATH = Path(__file__).resolve().parent / "Logo_ixorigue-BpQt6KE7.png"
+_LOGO_PATH = Path(__file__).resolve().parent / "logo_cowpro.png"
 if _LOGO_PATH.exists():
     import base64
     LOGO_B64 = base64.b64encode(_LOGO_PATH.read_bytes()).decode("ascii")
@@ -734,11 +734,11 @@ col_mapa, col_panel = st.columns([1, 1.15])
 with ph_header:
     col_titulo, col_info = st.columns([6, 1])
     with col_titulo:
-        logo_html = f'<div class="ix-hero-logo"><img src="data:image/png;base64,{LOGO_B64}" alt="Ixorigue"></div>' if LOGO_B64 else ""
+        logo_html = f'<div class="ix-hero-logo"><img src="data:image/png;base64,{LOGO_B64}" alt="CowPro"></div>' if LOGO_B64 else ""
         st.markdown(f"""
         <div class="ix-hero">
             <h1>🔥 Panel de riesgo de incendio{" · LATAM" if ES_LATAM else ""}</h1>
-            <p>Ixorigue — cruce automático de ranchos de clientes {"de Latinoamérica" if ES_LATAM else "ES"} contra hotspots de incendio en tiempo casi real</p>
+            <p>CowPro — cruce automático de ranchos de clientes {"de Latinoamérica" if ES_LATAM else "ES"} contra hotspots de incendio en tiempo casi real</p>
             {logo_html}
         </div>
         """, unsafe_allow_html=True)

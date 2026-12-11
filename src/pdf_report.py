@@ -56,7 +56,7 @@ from .risk import (
 from .mercado import ES_LATAM, formatear_local, zona_de
 from .weather import obtener_meteo_reciente
 
-LOGO_PATH = Path(__file__).resolve().parents[1] / "Logo_ixorigue-BpQt6KE7.png"
+LOGO_PATH = Path(__file__).resolve().parents[1] / "logo_cowpro.png"
 
 RISK_BADGE = {
     "3/3": ("#ef4444", "RIESGO MÁXIMO"),
@@ -455,7 +455,7 @@ def _pie_pagina(canvas, doc):
     canvas.saveState()
     canvas.setFont("Helvetica", 7.5)
     canvas.setFillColor(rl_colors.grey)
-    canvas.drawString(1.8 * cm, 1 * cm, "Ixorigue — Panel de riesgo de incendio")
+    canvas.drawString(1.8 * cm, 1 * cm, "CowPro — Panel de riesgo de incendio")
     canvas.drawRightString(A4[0] - 1.8 * cm, 1 * cm, f"Página {doc.page}")
     canvas.setStrokeColor(rl_colors.HexColor(COLOR_MARCA))
     canvas.setLineWidth(1.2)
@@ -681,7 +681,7 @@ def generar_pdf_aviso(
     # preferente en vez de solo el espejo de Earth Engine (24-40h observado) ---
     story.append(Spacer(1, 0.15 * cm))
     story.append(Paragraph(
-        f"<b>¿Qué es este informe?</b> Ixorigue vigila de forma automática los focos de calor "
+        f"<b>¿Qué es este informe?</b> CowPro vigila de forma automática los focos de calor "
         f"detectados por satélite (NASA) alrededor de sus fincas, y le avisa cuando alguno se "
         f"acerca. Cada foco se clasifica en tres <b>anillos de seguridad</b> según su distancia "
         f"al perímetro de la finca — <b>0-3&nbsp;km</b> (riesgo máximo), <b>3-5&nbsp;km</b> "
