@@ -14,3 +14,4 @@ reportlab
 contextily
 gspread
 plotly
+h5py

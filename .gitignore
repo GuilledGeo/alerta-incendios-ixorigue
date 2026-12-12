@@ -16,3 +16,6 @@ data/*.geojson
 # estado en vivo del ranking de riesgo (para las flechas de subida/bajada) - se regenera solo
 data/ranking_historial.json
 data/ranking_historial_latam.json
+
+# cache de avisos CAP y rayos GLM de la alerta de tormentas (se regenera sola)
+data/cache_tormentas/

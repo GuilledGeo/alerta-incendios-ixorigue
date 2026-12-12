@@ -85,7 +85,9 @@ un servidor desplegado no puede hacer `earthengine authenticate` de forma intera
 
 ## Versión LATAM (`app_latam.py`)
 
-Segunda webapp para las ganaderías de Latinoamérica: mismo código, con `MERCADO=LATAM`
+Segunda webapp para las ganaderías de Latinoamérica, con dos visores en la misma app: **Incendios** (`app.py`) y
+**Tormentas e inundaciones** (`app_tormentas.py`), con un selector arriba para pasar de uno a otro
+(`/incendios` y `/tormentas`). El visor de incendios usa el mismo código, con `MERCADO=LATAM`
 (`src/mercado.py` reúne todo lo que cambia). Añade filtro por país y por provincia/departamento,
 usa la hora local de cada finca, consulta hotspots solo alrededor de cada grupo de fincas y no
 descarta focos del país vecino. El historial del ranking se guarda aparte.
@@ -100,10 +102,29 @@ Snapshot: `python scripts/exportar_snapshot.py --latam` (en `ixo-geospacial`) ge
 Despliegue: crear en Streamlit Community Cloud una app nueva sobre este mismo repo con
 `app_latam.py` como archivo principal, y en sus Secrets `RANCHOS_DATA_SOURCE = "snapshot"`,
 `RANCHOS_SNAPSHOT_LATAM_B64`, `FIRMS_MAP_KEY`, la cuenta de servicio de GEE y, opcional,
-`RANK_HISTORY_SHEET_ID` (usa su propia pestaña, `ranking_historial_latam`).
+`RANK_HISTORY_SHEET_ID` (usa su propia pestaña, `ranking_historial_latam`). El visor de tormentas no necesita
+claves propias, pero sí `h5py` (ya en `requirements.txt`). Primera carga: 1-2 minutos (rayos y avisos).
 
 ## Qué NO es esta app
 
 No sustituye a ningún sistema de emergencias oficial. Los satélites VIIRS/FIRMS pasan solo unas
 pocas veces al día (ver el panel "ℹ️ Cómo funciona" dentro de la app) — es una alerta temprana
 orientativa, no monitorización continua.
+
+## Visor de tormentas e inundaciones (`app_tormentas.py`, prototipo)
+
+Misma dinámica que incendios (mapa, ranking de fincas, informe PDF) para tormentas. Fuentes, todas sin clave:
+avisos oficiales CAP de DMH Paraguay, SMN Argentina, INUMET Uruguay, DMC Chile, INMET Brasil, SMN México, IDEAM Colombia e INAMHI Ecuador;
+rayos de GOES-19 (NOAA, ~1 min de retraso) con seguimiento de células de tormenta; nubes infrarrojas (NASA GIBS);
+pronóstico Open-Meteo (plan gratuito: no comercial) y estaciones de la DMH.
+
+```
+pip install h5py   # solo hace falta para leer los rayos
+streamlit run app_tormentas.py
+```
+
+Código en `src/tormentas/` (cap, rayos, meteo, riesgo, satelite, informe). Caché en `data/cache_tormentas/` (ignorada por git).
+Modo **Inundaciones**: lluvia caída y prevista (Open-Meteo), caudal previsto del río (GloFAS, Open-Meteo Flood API) y avisos oficiales de lluvia/inundación; informe PDF propio.
+Los informes PDF de tormenta e inundación siguen la estructura del de incendios y no incluyen recomendaciones.
+Los servicios oficiales limitan las peticiones (SMN Argentina responde 429): no bajar de 3 minutos entre lecturas.
+Detalle de la investigación en `docs/investigacion_tormentas.md`.

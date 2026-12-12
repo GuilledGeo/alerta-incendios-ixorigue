@@ -88,7 +88,13 @@ from src.rank_history import calcular_cambios_ranking
 from src.risk import anillos_riesgo, bbox_vista_general, estado_foco, evaluar_riesgo
 from src.weather import obtener_meteo_reciente
 
-st.set_page_config(page_title="Alerta de incendios LATAM — CowPro" if ES_LATAM else "Alerta de incendios — CowPro", layout="wide", initial_sidebar_state="collapsed")
+UNIFICADA = bool(os.environ.get("APP_UNIFICADA"))  # app_latam.py: un solo despliegue con visor de incendios y de tormentas
+if not UNIFICADA:
+    st.set_page_config(page_title="Alerta de incendios LATAM — CowPro" if ES_LATAM else "Alerta de incendios — CowPro", layout="wide", initial_sidebar_state="collapsed")
+else:
+    _n1, _n2, _ = st.columns([1, 1.6, 6])
+    _n1.page_link("app.py", label="Incendios")
+    _n2.page_link("app_tormentas.py", label="Tormentas e inundaciones")
 cowpro_marca.streamlit()
 
 # logo en base64 para incrustarlo directamente en el HTML de la cabecera (ix-hero) - un simple

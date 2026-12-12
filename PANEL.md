@@ -10,7 +10,7 @@
 - salud: ok
 - version: Apps Streamlit y servicios externos
 - epico: AI-Driven Summaries & Recommendations (exploratorio, oficial)
-- actualizado: 2026-12-11
+- actualizado: 2026-12-12
 
 ### Resumen
 Productos de datos fuera del backend: alerta de incendios en producción como app externa (PDF con mapa y meteo), panel de recomendaciones con IA (Gemini) y panel regional de Limousin. Mantenimiento bajo; el desarrollo de incendios vive en ixo-geospacial/side_projects.
@@ -23,6 +23,8 @@ Productos de datos fuera del backend: alerta de incendios en producción como ap
 - 28 | Producción · fincas LATAM con zonas y collares comunicando en 48 h (AR 17, PY 5, UY 4, CL 1, VE 1), 2026-12-10
 
 ### Hitos
+- 2026-12-12 | Unificada app_latam.py con visor de incendios y visor de tormentas/inundaciones; informes PDF de tormenta e inundación reescritos con la estructura del de incendios y sin recomendaciones
+- 2026-12-12 | Creado el prototipo de alerta de tormentas LATAM (app_tormentas.py): 8 servicios oficiales, rayos GOES-19, nubes, pronóstico e informe PDF; probado en local con datos reales
 - 2026-12-11 | Investigada una alerta de tormentas para Paraguay y Argentina: viable con avisos oficiales y rayos por satélite (docs/investigacion_tormentas.md)
 - 2026-12-11 | Aplicado el diseño CowPro a todo el código del proyecto (Figtree, colores, tamaños, sin sombras, degradados ni emojis) y retirados los logos antiguos
 - 2026-12-11 | Adoptada la marca CowPro: nombre y logo sustituidos en los textos visibles del código (sin ejecutar los informes)
@@ -34,9 +36,10 @@ Productos de datos fuera del backend: alerta de incendios en producción como ap
 - 2026-07-15 | Ixorigue Panel IA (Streamlit) con recomendaciones sobre datos reales
 
 ### Próximos pasos
+- Tormentas: validar umbrales con varios meses de datos, decidir canal de aviso y dónde correr el proceso (Streamlit Cloud no sirve para avisar)
 - Alerta de tormentas: decidir canal del aviso y probar el cruce de avisos oficiales (DMH, SMN) con las fincas
 - Comprobar que la app de España sigue bien tras la subida del 10-dic
-- Desplegar app_latam.py en Streamlit Community Cloud con sus secrets y refrescar el snapshot LATAM periódicamente
+- Desplegar app_latam.py (ya con los dos visores) en Streamlit Community Cloud con sus secrets y refrescar el snapshot LATAM periódicamente
 - Corregir en la BD las fincas de Paraguay marcadas como PR y revisar la finca «Chile prueba»
 - Sincronizar los dos repos de incendios (no hay sincronización automática)
 - Mantener o archivar el panel regional de Limousin (datos congelados en el código)
